@@ -1,0 +1,155 @@
+// This is your Prisma schema file
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TypeContrat {
+  GARANTIE
+  CONTRAT_ENTRETIEN
+  HORS_GARANTIE
+}
+
+enum LongueurType {
+  SOLO
+  ATTELE
+}
+
+enum Specialite {
+  MECANIQUE
+  DIAGNOSTIC
+  HYDRAULIQUE
+}
+
+enum TypeIntervention {
+  DIAGNOSTIC
+  REVISION
+  PANNE_MECANIQUE
+  URGENCE
+}
+
+enum ConfigurationArrivee {
+  SOLO
+  ATTELE
+}
+
+enum StatutRDV {
+  CONFIRME
+  ARRIVE
+  EN_COURS
+  PRET_RETRAIT
+  CLOTURE
+  ANNULE
+}
+
+model Client {
+  id               String      @id @default(cuid())
+  raisonSociale    String
+  ice              String?     @unique
+
+  gestionnaireNom    String
+  gestionnaireEmail  String
+  gestionnaireTel    String
+
+  chauffeurNom    String?
+  chauffeurTel    String?
+
+  typeContrat     TypeContrat @default(HORS_GARANTIE)
+
+  camions         Camion[]
+  rendezVous      RendezVous[]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Camion {
+  id              String       @id @default(cuid())
+  clientId        String
+  immatriculation String       @unique
+  vin             String?
+  marque          String
+  modele          String
+  kilometrage     Int          @default(0)
+  longueurType    LongueurType @default(SOLO)
+
+  client          Client       @relation(fields: [clientId], references: [id])
+  rendezVous      RendezVous[]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Travee {
+  id            String  @id @default(cuid())
+  nom           String  @unique
+  accepteAttele Boolean @default(false)
+  estActive     Boolean @default(true)
+
+  rendezVous    RendezVous[]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Mecanicien {
+  id             String     @id @default(cuid())
+  nom            String
+  specialite     Specialite @default(MECANIQUE)
+  estDisponible  Boolean    @default(true)
+
+  rendezVous     RendezVous[]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model RendezVous {
+  id                   String               @id @default(cuid())
+  numeroTicket         String               @unique
+
+  clientId             String
+  camionId             String
+  traveeId             String?
+  mecanicienId         String?
+
+  typeIntervention     TypeIntervention
+  descriptionPanne     String               @db.Text
+  photoUrl             String?
+  configurationArrivee ConfigurationArrivee @default(SOLO)
+
+  dateDebut            DateTime
+  dateFin              DateTime
+  dureeMinutes         Int
+
+  statut               StatutRDV            @default(CONFIRME)
+  tokenAnnulation      String               @unique @default(cuid())
+
+  client               Client               @relation(fields: [clientId], references: [id])
+  camion               Camion               @relation(fields: [camionId], references: [id])
+  travee               Travee?              @relation(fields: [traveeId], references: [id])
+  mecanicien           Mecanicien?          @relation(fields: [mecanicienId], references: [id])
+
+  notificationsLog     NotificationLog[]
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model NotificationLog {
+  id           String   @id @default(cuid())
+  rendezVousId String
+  type         String
+  destinataire String
+  sujet        String?
+  corps        String   @db.Text
+  statut       String   @default("ENVOYE")
+
+  rendezVous   RendezVous @relation(fields: [rendezVousId], references: [id])
+
+  createdAt    DateTime @default(now())
+}
