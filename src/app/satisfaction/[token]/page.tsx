@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import SatisfactionClient from "./SatisfactionClient";
+import { redirect } from "next/navigation";
 
 export default function SatisfactionPage({
   params,
@@ -7,17 +7,18 @@ export default function SatisfactionPage({
   params: Promise<{ token: string }>;
 }) {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Chargement...</div>}>
-      <SatisfactionContent params={params} />
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Redirection vers le dossier sécurisé…</div>}>
+      <SatisfactionRedirect params={params} />
     </Suspense>
   );
 }
 
-async function SatisfactionContent({
+async function SatisfactionRedirect({
   params,
 }: {
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  return <SatisfactionClient token={token} />;
+  redirect(`/rdv/${encodeURIComponent(token)}#enquete`);
+  return null;
 }

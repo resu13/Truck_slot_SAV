@@ -4,15 +4,23 @@ import { StatutRDV } from "@prisma/client";
 import { z } from "zod";
 import { getAvailableSlots } from "@/lib/scheduling-engine";
 import { prisma } from "@/lib/prisma";
+import {
+  enregistrerEnqueteSatisfaction,
+  satisfactionAnswersSchema,
+} from "@/lib/satisfaction";
 import { annulerRendezVous, replanifierRendezVous } from "@/lib/scheduling-engine";
 import {
   notifierAnnulationRDV,
-  notifierConfirmationRDV,
+  notifierModificationRDV,
 } from "@/lib/notifications/notification-service";
 import { getRdvClientDetails } from "@/lib/rdv-client-details";
-import type { CreneauClient, RdvDetails } from "./types";
+import type { CreneauClient, RdvDetails, SatisfactionDetails } from "./types";
 
 type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type EnqueteActionState =
+  | { status: "idle" }
+  | { status: "error"; message: string }
+  | { status: "success"; message: string; survey: SatisfactionDetails };
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const creneauSchema = z.object({
@@ -24,6 +32,57 @@ const creneauSchema = z.object({
   mecanicienId: z.string().min(1),
   mecanicienNom: z.string(),
 });
+
+const tokenSchema = z.string().min(1).max(128);
+
+function formString(formData: FormData, name: string): string | undefined {
+  const value = formData.get(name);
+  return typeof value === "string" ? value : undefined;
+}
+
+export async function soumettreEnqueteAction(
+  _previousState: EnqueteActionState,
+  formData: FormData
+): Promise<EnqueteActionState> {
+  const parsedToken = tokenSchema.safeParse(formString(formData, "token"));
+  const parsedAnswers = satisfactionAnswersSchema.safeParse({
+    noteGlobale: Number(formString(formData, "noteGlobale")),
+    noteAccueil: Number(formString(formData, "noteAccueil")),
+    noteDelai: Number(formString(formData, "noteDelai")),
+    noteQualiteIntervention: Number(formString(formData, "noteQualiteIntervention")),
+    recommandeAtelier: formString(formData, "recommandeAtelier") === "true"
+      ? true
+      : formString(formData, "recommandeAtelier") === "false"
+        ? false
+        : undefined,
+    commentaire: formString(formData, "commentaire")?.trim() || null,
+  });
+
+  if (!parsedToken.success || !parsedAnswers.success) {
+    return { status: "error", message: "Vérifiez les notes et les réponses du formulaire." };
+  }
+
+  try {
+    const result = await enregistrerEnqueteSatisfaction(parsedToken.data, parsedAnswers.data);
+    if (result.status === "not_found") {
+      return { status: "error", message: "Dossier introuvable." };
+    }
+    if (result.status === "not_eligible") {
+      return { status: "error", message: "L'enquête sera disponible lorsque le véhicule sera prêt pour retrait." };
+    }
+    const survey = result.survey;
+    return {
+      status: "success",
+      message: result.status === "saved"
+        ? "Merci pour votre retour. Votre avis a bien été enregistré."
+        : "Une réponse a déjà été enregistrée pour ce dossier.",
+      survey: { ...survey, soumisLe: survey.soumisLe.toISOString() },
+    };
+  } catch (error) {
+    console.error("Erreur lors de l'enregistrement de l'enquête de satisfaction:", error);
+    return { status: "error", message: "Impossible d'enregistrer votre avis pour le moment." };
+  }
+}
 
 export async function chargerCreneauxRdv(
   token: string,
@@ -93,7 +152,7 @@ export async function replanifierRdvClient(
       mecanicienId: parsed.data.mecanicienId,
       dureeMinutes: parsed.data.dureeMinutes,
     });
-    await notifierConfirmationRDV(rdv.id);
+    await notifierModificationRDV(rdv.id);
     const details = await getRdvClientDetails(token);
     if (!details) return { ok: false, error: "Le rendez-vous n'a pas pu être rechargé." };
     return { ok: true, data: details };

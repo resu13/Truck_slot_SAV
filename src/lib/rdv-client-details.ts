@@ -26,6 +26,19 @@ export async function getRdvClientDetails(token: string): Promise<RdvDetails | n
       },
       travee: { select: { nom: true } },
       mecanicien: { select: { nom: true } },
+      enqueteSatisfaction: {
+        select: {
+          id: true,
+          rendezVousId: true,
+          noteGlobale: true,
+          noteAccueil: true,
+          noteDelai: true,
+          noteQualiteIntervention: true,
+          recommandeAtelier: true,
+          commentaire: true,
+          soumisLe: true,
+        },
+      },
     },
   });
   if (!rdv) return null;
@@ -34,5 +47,8 @@ export async function getRdvClientDetails(token: string): Promise<RdvDetails | n
     ...rdv,
     dateDebut: rdv.dateDebut.toISOString(),
     dateFin: rdv.dateFin.toISOString(),
+    enqueteSatisfaction: rdv.enqueteSatisfaction
+      ? { ...rdv.enqueteSatisfaction, soumisLe: rdv.enqueteSatisfaction.soumisLe.toISOString() }
+      : null,
   };
 }

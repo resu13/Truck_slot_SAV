@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarDays, RefreshCw, Settings2, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, CalendarDays, ClipboardList, RefreshCw, Settings2, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -124,13 +124,24 @@ export default function AtelierDashboardPage({
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               Actualiser
             </Button>
+            <Link href="/atelier/historique">
+              <Button type="button" variant="secondary" size="sm">
+                <ClipboardList className="h-4 w-4" />
+                Historique
+              </Button>
+            </Link>
             {userRole === "CHEF_ATELIER" && (
-              <Link href="/atelier/parametres">
-                <Button type="button" variant="secondary" size="sm">
-                  <Settings2 className="h-4 w-4" />
-                  Paramètres
-                </Button>
-              </Link>
+              <>
+                <Link href="/atelier/enquetes">
+                  <Button type="button" variant="secondary" size="sm">Enquêtes</Button>
+                </Link>
+                <Link href="/atelier/parametres">
+                  <Button type="button" variant="secondary" size="sm">
+                    <Settings2 className="h-4 w-4" />
+                    Paramètres
+                  </Button>
+                </Link>
+              </>
             )}
             <LogoutButton />
             <Link href="/">

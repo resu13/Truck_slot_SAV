@@ -1,16 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import {
+  enregistrerEnqueteSatisfaction,
+  satisfactionAnswersSchema,
+} from "@/lib/satisfaction";
 
-const SatisfactionSchema = z.object({
-  token: z.string().min(1),
-  note: z.number().int().min(1).max(5),
-  commentaire: z.string().max(1000).optional(),
+const SatisfactionSchema = satisfactionAnswersSchema.extend({
+  token: z.string().min(1).max(128),
+  commentaire: z.string().trim().max(2000).nullable().optional().transform((value) => value ?? null),
 });
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Corps de requête JSON invalide." }, { status: 400 });
+    }
     const parsed = SatisfactionSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -20,30 +27,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rdv = await prisma.rendezVous.findUnique({
-      where: { tokenAnnulation: parsed.data.token },
-      include: { client: true },
-    });
-
-    if (!rdv) {
+    const { token, ...answers } = parsed.data;
+    const result = await enregistrerEnqueteSatisfaction(token, answers);
+    if (result.status === "not_found") {
+      return NextResponse.json({ error: "Rendez-vous introuvable." }, { status: 404 });
+    }
+    if (result.status === "not_eligible") {
       return NextResponse.json(
-        { error: "Rendez-vous introuvable" },
-        { status: 404 }
+        { error: "L'enquête est disponible uniquement lorsque le véhicule est prêt pour retrait ou clôturé." },
+        { status: 409 }
       );
     }
-
-    await prisma.notificationLog.create({
-      data: {
-        rendezVousId: rdv.id,
-        type: "SATISFACTION",
-        destinataire: rdv.client.gestionnaireEmail,
-        sujet: `Note satisfaction : ${parsed.data.note}/5`,
-        corps: parsed.data.commentaire?.trim() || "Aucun commentaire laissé.",
-        statut: "ENVOYE",
-      },
-    });
-
-    return NextResponse.json({ success: true });
+    if (result.status === "already_submitted") {
+      return NextResponse.json(
+        { error: "Une enquête a déjà été soumise pour ce rendez-vous." },
+        { status: 409 }
+      );
+    }
+    return NextResponse.json({ success: true, survey: result.survey }, { status: 201 });
   } catch (error) {
     console.error("Erreur POST /api/satisfaction:", error);
     return NextResponse.json(

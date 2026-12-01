@@ -39,10 +39,14 @@ export async function proxy(request: NextRequest) {
   const isSettingsRoute =
     pathname === "/atelier/parametres" ||
     pathname.startsWith("/atelier/parametres/");
-  if (isSettingsRoute && session.role !== "CHEF_ATELIER") {
+  const isEnquetesRoute =
+    pathname === "/atelier/enquetes" ||
+    pathname.startsWith("/atelier/enquetes/") ||
+    pathname.startsWith("/api/atelier/enquetes/");
+  if ((isSettingsRoute || isEnquetesRoute) && session.role !== "CHEF_ATELIER") {
     if (isApi || request.method !== "GET") {
       return NextResponse.json(
-        { error: "Les paramètres atelier sont réservés au Chef d'atelier." },
+        { error: "Cette section est réservée au Chef d'atelier." },
         { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }

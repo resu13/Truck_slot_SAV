@@ -31,5 +31,6 @@ export const TYPES_INTERVENTION_LABELS: Record<string, string> = {
   PANNE_MECANIQUE: "Panne mécanique",
   URGENCE: "Urgence",
 };
-export const ATELIER_ADRESSE = process.env.ATELIER_ADRESSE ?? "123 Rue de l'Atelier, 75000 Paris";
-export const ATELIER_NOM = process.env.ATELIER_NOM ?? "TruckSlot SAV";
+export const ATELIER_ADRESSE = process.env.ATELIER_ADRESSE ?? "Zone Industrielle, Casablanca";
+export const ATELIER_NOM = process.env.ATELIER_NOM ?? "MAN Truck & Bus — Atelier SAV";
+export const ATELIER_TELEPHONE = process.env.ATELIER_TELEPHONE ?? "+212 5 22 00 00 00";

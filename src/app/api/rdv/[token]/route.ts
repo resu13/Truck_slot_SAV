@@ -7,7 +7,7 @@ import {
 } from "@/lib/scheduling-engine";
 import {
   notifierAnnulationRDV,
-  notifierConfirmationRDV,
+  notifierModificationRDV,
 } from "@/lib/notifications/notification-service";
 import { getRdvClientDetails } from "@/lib/rdv-client-details";
 
@@ -57,7 +57,7 @@ export async function PATCH(
         dateDebut: new Date(parsed.data.dateDebut),
         dateFin: new Date(parsed.data.dateFin),
       });
-      await notifierConfirmationRDV(rdv.id);
+      await notifierModificationRDV(rdv.id);
       return NextResponse.json({ success: true, rdv });
     }
 

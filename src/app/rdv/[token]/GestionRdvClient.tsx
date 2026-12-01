@@ -19,6 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { STATUTS_LABELS, TYPES_INTERVENTION_LABELS } from "@/lib/constants";
 import { annulerRdvClient, chargerCreneauxRdv, replanifierRdvClient } from "./actions";
+import { SatisfactionSurvey } from "./SatisfactionSurvey";
 import type { CreneauClient, RdvDetails } from "./types";
 
 const ETAPES = [
@@ -378,12 +379,15 @@ export default function GestionRdvClient({
             )}
 
             {(rdv.statut === "PRET_RETRAIT" || rdv.statut === "CLOTURE") && (
-              <Link href={`/rdv/${rdv.tokenAnnulation}/bon-sortie`}>
-                <Button type="button">
-                  <FileText className="h-4 w-4" />
-                  Voir / imprimer le bon de sortie
-                </Button>
-              </Link>
+              <>
+                <Link href={`/rdv/${rdv.tokenAnnulation}/bon-sortie`}>
+                  <Button type="button">
+                    <FileText className="h-4 w-4" />
+                    Voir / imprimer le bon de sortie
+                  </Button>
+                </Link>
+                <SatisfactionSurvey token={token} initialSurvey={rdv.enqueteSatisfaction} />
+              </>
             )}
 
             {rdv.statut === "CONFIRME" && (

@@ -21,6 +21,19 @@ export interface RdvDetails {
   };
   travee: { nom: string } | null;
   mecanicien: { nom: string } | null;
+  enqueteSatisfaction: SatisfactionDetails | null;
+}
+
+export interface SatisfactionDetails {
+  id: string;
+  rendezVousId: string;
+  noteGlobale: number;
+  noteAccueil: number;
+  noteDelai: number;
+  noteQualiteIntervention: number;
+  recommandeAtelier: boolean;
+  commentaire: string | null;
+  soumisLe: string;
 }
 
 export interface CreneauClient {

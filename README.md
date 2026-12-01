@@ -18,7 +18,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 ## Notifications
 
-`NOTIFICATIONS_MODE` defaults to `mock` outside production and `live` in production. Mock mode logs email/SMS notifications to the console and `NotificationLog`. Live delivery requires `RESEND_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_PHONE_NUMBER`.
+`NOTIFICATIONS_MODE` defaults to `mock` outside production and `live` in production. Mock mode logs email/SMS notifications to the console and `NotificationLog`; it does not require provider credentials. Email is sent with Resend from `EMAIL_FROM` (a `no-reply` address) and replies are directed to `EMAIL_REPLY_TO`. Live email delivery requires a real `RESEND_API_KEY` and a sender domain verified in Resend; replace the example values in `.env` before enabling live mode. Live SMS delivery also requires `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_PHONE_NUMBER`. Set `ATELIER_NOM`, `ATELIER_ADRESSE`, `ATELIER_TELEPHONE`, and `NEXT_PUBLIC_APP_URL` to the production workshop details and public application URL.
 
 ## Public reservation flow
 
@@ -39,6 +39,10 @@ The settings page displays `ATELIER_NOM`, `ATELIER_ADRESSE`, standard opening ho
 ## Atelier accounts
 
 The protected workshop area is available at `/atelier/login` and `/atelier/planning`. Only active `CHEF_ATELIER` and `RECEPTIONNAIRE` accounts can sign in; receptionnaires are redirected away from `/atelier/parametres`. Client booking and tracking routes remain public and do not require an account. Mechanicians are capacity resources only and never receive login accounts.
+
+## Workshop history and satisfaction
+
+`/atelier/historique` provides server-filtered appointment history and a UTF-8-BOM, semicolon-delimited CSV export. `/atelier/enquetes` and its export endpoint are restricted to active `CHEF_ATELIER` accounts. Customers can submit one satisfaction survey from the secure appointment-tracking link after the appointment reaches `PRET_RETRAIT` or `CLOTURE`. Deploy the `EnqueteSatisfaction` model with `npx prisma migrate deploy`, then regenerate Prisma Client with `npx prisma generate`.
 
 Set `AUTH_SECRET` to a cryptographically random value of at least 32 bytes in the server environment (for example, generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). The session cookie is HTTP-only, signed, and expires after eight hours. Apply the account table with `npx prisma migrate deploy`.
 
