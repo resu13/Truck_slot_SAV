@@ -1,21 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { STATUTS_COULEURS } from "@/lib/constants";
+import { STATUTS_COULEURS, STATUTS_LABELS, TYPES_INTERVENTION_LABELS } from "@/lib/constants";
 import type { AtelierRdv, AtelierTravee } from "../types";
 
-const HEURES = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17]; // 08h00 -> 18h00 (10h)
-const DEBUT_MIN = 8 * 60;
-const TOTAL_MIN = 10 * 60;
+function getLocalDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
-function getInitiales(nom?: string | null): string {
-  if (!nom) return "—";
-  return nom
-    .split(" ")
-    .map((p) => p[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 3);
+function getContractLabel(type: string): string {
+  switch (type) {
+    case "GARANTIE_CONSTRUCTEUR": return "Garantie constructeur";
+    case "CONTRAT_SERVICECARE": return "ServiceCare";
+    default: return "Hors garantie";
+  }
 }
 
 export function PlanningTimeline({
@@ -30,127 +31,104 @@ export function PlanningTimeline({
   onSelectRdv: (rdv: AtelierRdv) => void;
 }) {
   const [nowPct, setNowPct] = useState<number | null>(null);
+  const day = selectedDate ? new Date(`${selectedDate}T12:00:00`).getDay() : 1;
+  const debutMin = 8 * 60;
+  const totalMin = day === 0 ? 0 : day === 6 ? 5 * 60 : 10 * 60;
+  const hours = Array.from({ length: totalMin / 60 }, (_, index) => index + 8);
 
   useEffect(() => {
     const updateLine = () => {
       const now = new Date();
-      const todayStr = now.toISOString().split("T")[0];
-      if (selectedDate !== todayStr) {
+      if (selectedDate !== getLocalDate(now) || totalMin === 0) {
         setNowPct(null);
         return;
       }
       const nowMin = now.getHours() * 60 + now.getMinutes();
-      const pct = ((nowMin - DEBUT_MIN) / TOTAL_MIN) * 100;
+      const pct = ((nowMin - debutMin) / totalMin) * 100;
       setNowPct(pct >= 0 && pct <= 100 ? pct : null);
     };
 
     updateLine();
     const timer = setInterval(updateLine, 60000);
     return () => clearInterval(timer);
-  }, [selectedDate]);
+  }, [selectedDate, totalMin]);
 
-  const afficherLigneHeure = nowPct !== null;
+  const rdvsSansTravee = rdvs.filter((rdv) => !rdv.traveeId);
 
-  const rdvsSansTravee = rdvs.filter((r) => !r.traveeId);
+  if (totalMin === 0) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-slate-600">
+        L&apos;atelier est fermé le dimanche.
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-x-auto">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="min-w-[880px]">
-          {/* En-tête des heures */}
-          <div className="grid grid-cols-[180px_1fr] border-b border-slate-200 bg-slate-50">
-            <div className="p-3 text-xs font-bold uppercase tracking-wider text-slate-600 border-r border-slate-200">
-              Travée / Baie
+          <div className="grid grid-cols-[200px_1fr] border-b border-slate-200 bg-slate-50">
+            <div className="border-r border-slate-200 p-3 text-xs font-bold uppercase tracking-wider text-slate-600">
+              Travée atelier
             </div>
-            <div className="grid grid-cols-10">
-              {HEURES.map((h) => (
-                <div
-                  key={h}
-                  className="p-3 text-xs font-semibold text-slate-500 border-r border-slate-200 last:border-r-0"
-                >
-                  {String(h).padStart(2, "0")}:00
+            <div className="grid" style={{ gridTemplateColumns: `repeat(${hours.length}, minmax(0, 1fr))` }}>
+              {hours.map((hour) => (
+                <div key={hour} className="border-r border-slate-200 p-3 text-xs font-semibold text-slate-500 last:border-r-0">
+                  {String(hour).padStart(2, "0")}:00
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Lignes des travées */}
-          <div className="divide-y divide-slate-200 relative">
+          <div className="relative divide-y divide-slate-200">
             {travees.map((travee) => {
-              const rdvsTravee = rdvs.filter((r) => r.traveeId === travee.id);
-
+              const rdvsTravee = rdvs.filter((rdv) => rdv.traveeId === travee.id);
               return (
-                <div
-                  key={travee.id}
-                  className="grid grid-cols-[180px_1fr] min-h-[76px]"
-                >
-                  <div className="p-3 border-r border-slate-200 flex flex-col justify-center bg-slate-50/40">
-                    <span className="text-sm font-bold text-[#1e3a5f]">
-                      {travee.nom}
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      {travee.accepteAttele ? "Accepte Attelé" : "Solo uniquement"}
+                <div key={travee.id} className="grid min-h-[112px] grid-cols-[200px_1fr]">
+                  <div className="flex flex-col justify-center border-r border-slate-200 bg-slate-50/60 p-3">
+                    <span className="text-sm font-bold text-[#1e3a5f]">{travee.nom}</span>
+                    <span className={`mt-1 w-fit rounded-full px-2 py-0.5 text-[10px] font-semibold ${travee.accepteAttele ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-600"}`}>
+                      {travee.accepteAttele ? "Ensemble attelé accepté" : "Tracteur seul"}
                     </span>
                   </div>
-
                   <div className="relative bg-white">
-                    {/* Quadrillage vertical */}
-                    <div className="absolute inset-0 grid grid-cols-10 pointer-events-none">
-                      {HEURES.map((h) => (
-                        <div
-                          key={h}
-                          className="border-r border-slate-100 last:border-r-0 h-full"
-                        />
-                      ))}
+                    <div className="pointer-events-none absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${hours.length}, minmax(0, 1fr))` }}>
+                      {hours.map((hour) => <div key={hour} className="h-full border-r border-slate-100 last:border-r-0" />)}
                     </div>
-
-                    {/* Ligne rouge heure actuelle */}
-                    {afficherLigneHeure && (
-                      <div
-                        className="absolute top-0 bottom-0 w-0.5 bg-red-500 z-20 pointer-events-none"
-                        style={{ left: `${nowPct}%` }}
-                      />
+                    {nowPct !== null && (
+                      <div className="pointer-events-none absolute bottom-0 top-0 z-20 w-0.5 bg-red-500" style={{ left: `${nowPct}%` }} />
                     )}
-
-                    {/* Blocs RDV */}
                     {rdvsTravee.map((rdv) => {
-                      const dDebut = new Date(rdv.dateDebut);
-                      const dFin = new Date(rdv.dateFin);
-                      const startMin =
-                        dDebut.getHours() * 60 + dDebut.getMinutes();
-                      const endMin = dFin.getHours() * 60 + dFin.getMinutes();
-
-                      const leftPct = Math.max(
-                        0,
-                        ((startMin - DEBUT_MIN) / TOTAL_MIN) * 100
-                      );
-                      const widthPct = Math.min(
-                        100 - leftPct,
-                        Math.max(5, ((endMin - startMin) / TOTAL_MIN) * 100)
-                      );
-
-                      const colorClass =
-                        STATUTS_COULEURS[rdv.statut] ??
-                        "bg-blue-100 text-blue-800 border-blue-200";
-
+                      const start = new Date(rdv.dateDebut);
+                      const end = new Date(rdv.dateFin);
+                      const startMin = start.getHours() * 60 + start.getMinutes();
+                      const endMin = end.getHours() * 60 + end.getMinutes();
+                      const leftPct = Math.max(0, ((startMin - debutMin) / totalMin) * 100);
+                      const widthPct = Math.max(5, Math.min(100 - leftPct, ((endMin - startMin) / totalMin) * 100));
+                      const colors = rdv.statut === "ANNULE"
+                        ? "border-slate-300 bg-slate-100 text-slate-600"
+                        : STATUTS_COULEURS[rdv.statut] ?? "border-blue-200 bg-blue-100 text-blue-800";
                       return (
                         <button
                           key={rdv.id}
                           type="button"
                           onClick={() => onSelectRdv(rdv)}
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                          className={`absolute top-2 bottom-2 rounded-lg border px-2.5 py-1 text-left shadow-xs hover:shadow-md transition-all overflow-hidden z-10 ${colorClass}`}
+                          className={`absolute top-2 bottom-2 z-10 overflow-hidden rounded-lg border px-2.5 py-1.5 text-left shadow-sm transition hover:shadow-md ${colors}`}
+                          aria-label={`Dossier ${rdv.numeroTicket}, ${rdv.camion.immatriculation}, ${rdv.statut}`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-bold text-xs truncate">
-                              {rdv.camion.immatriculation}
-                            </span>
-                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-white/70 shrink-0">
-                              {getInitiales(rdv.mecanicien?.nom)}
-                            </span>
+                          <div className="truncate font-mono text-[10px] font-bold">{rdv.numeroTicket}</div>
+                          <div className="truncate text-xs font-extrabold">{rdv.camion.immatriculation} · {rdv.camion.marque} {rdv.camion.modele}</div>
+                          <div className="truncate text-[10px]">
+                            {start.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}–{end.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} · {TYPES_INTERVENTION_LABELS[rdv.typeIntervention] ?? rdv.typeIntervention}
                           </div>
-                          <div className="text-[11px] truncate opacity-90">
-                            {rdv.client.raisonSociale}
+                          <div className="flex flex-wrap gap-1">
+                            <span className="rounded bg-white/70 px-1 text-[9px] font-semibold">{rdv.configurationArrivee}</span>
+                            <span className="rounded bg-white/70 px-1 text-[9px] font-semibold">{getContractLabel(rdv.client.typeContrat)}</span>
+                            <span className="rounded bg-white/70 px-1 text-[9px] font-semibold">{STATUTS_LABELS[rdv.statut] ?? rdv.statut}</span>
+                          </div>
+                          <div className="truncate text-[10px] opacity-90">
+                            {rdv.mecanicien?.nom ?? "À affecter"}
                           </div>
                         </button>
                       );
@@ -165,22 +143,18 @@ export function PlanningTimeline({
 
       {rdvsSansTravee.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <h4 className="text-sm font-bold text-amber-900 mb-2">
-            Rendez-vous en attente d&apos;affectation de travée ({rdvsSansTravee.length})
-          </h4>
+          <h2 className="mb-2 text-sm font-bold text-amber-900">
+            Dossiers sans travée affectée ({rdvsSansTravee.length})
+          </h2>
           <div className="flex flex-wrap gap-2">
             {rdvsSansTravee.map((rdv) => (
               <button
                 key={rdv.id}
                 type="button"
                 onClick={() => onSelectRdv(rdv)}
-                className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-slate-800 hover:bg-amber-100"
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-amber-100"
               >
-                {rdv.camion.immatriculation} •{" "}
-                {new Date(rdv.dateDebut).toLocaleTimeString("fr-FR", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {rdv.numeroTicket} · {rdv.camion.immatriculation} · À affecter
               </button>
             ))}
           </div>

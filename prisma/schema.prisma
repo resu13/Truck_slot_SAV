@@ -9,8 +9,8 @@ datasource db {
 }
 
 enum TypeContrat {
-  GARANTIE
-  CONTRAT_ENTRETIEN
+  GARANTIE_CONSTRUCTEUR
+  CONTRAT_SERVICECARE
   HORS_GARANTIE
 }
 
@@ -20,9 +20,10 @@ enum LongueurType {
 }
 
 enum Specialite {
-  MECANIQUE
-  DIAGNOSTIC
-  HYDRAULIQUE
+  MECANIQUE_LOURDE
+  DIAGNOSTIC_MAN_CATS
+  HYDRAULIQUE_CARROSSERIE
+  POLYVALENT
 }
 
 enum TypeIntervention {
@@ -46,25 +47,41 @@ enum StatutRDV {
   ANNULE
 }
 
+enum RoleUtilisateurAtelier {
+  CHEF_ATELIER
+  RECEPTIONNAIRE
+}
+
+model UtilisateurAtelier {
+  id         String                 @id @default(cuid())
+  nom        String
+  email      String                 @unique
+  motDePasse String
+  role       RoleUtilisateurAtelier
+  actif      Boolean                @default(true)
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+}
+
 model Client {
-  id               String      @id @default(cuid())
-  raisonSociale    String
-  ice              String?     @unique
+  id            String  @id @default(cuid())
+  raisonSociale String
+  ice           String? @unique
 
-  gestionnaireNom    String
-  gestionnaireEmail  String
-  gestionnaireTel    String
+  gestionnaireNom   String
+  gestionnaireEmail String
+  gestionnaireTel   String
 
-  chauffeurNom    String?
-  chauffeurTel    String?
+  chauffeurNom String?
+  chauffeurTel String?
 
-  typeContrat     TypeContrat @default(HORS_GARANTIE)
+  typeContrat TypeContrat @default(HORS_GARANTIE)
 
-  camions         Camion[]
-  rendezVous      RendezVous[]
+  camions    Camion[]
+  rendezVous RendezVous[]
 
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Camion {
@@ -77,11 +94,11 @@ model Camion {
   kilometrage     Int          @default(0)
   longueurType    LongueurType @default(SOLO)
 
-  client          Client       @relation(fields: [clientId], references: [id])
-  rendezVous      RendezVous[]
+  client     Client       @relation(fields: [clientId], references: [id])
+  rendezVous RendezVous[]
 
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Travee {
@@ -90,66 +107,86 @@ model Travee {
   accepteAttele Boolean @default(false)
   estActive     Boolean @default(true)
 
-  rendezVous    RendezVous[]
+  rendezVous RendezVous[]
 
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Mecanicien {
-  id             String     @id @default(cuid())
-  nom            String
-  specialite     Specialite @default(MECANIQUE)
-  estDisponible  Boolean    @default(true)
+  id            String     @id @default(cuid())
+  nom           String
+  specialite    Specialite @default(MECANIQUE_LOURDE)
+  estActif      Boolean    @default(true)
+  estDisponible Boolean    @default(true)
 
-  rendezVous     RendezVous[]
+  rendezVous       RendezVous[]
+  indisponibilites IndisponibiliteMecanicien[]
 
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model IndisponibiliteMecanicien {
+  id           String     @id @default(cuid())
+  mecanicienId String
+  dateDebut    DateTime
+  dateFin      DateTime
+  motif        String
+  mecanicien   Mecanicien @relation(fields: [mecanicienId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([mecanicienId, dateDebut, dateFin])
 }
 
 model RendezVous {
-  id                   String               @id @default(cuid())
-  numeroTicket         String               @unique
+  id           String @id @default(cuid())
+  numeroTicket String @unique
 
-  clientId             String
-  camionId             String
-  traveeId             String?
-  mecanicienId         String?
+  clientId     String
+  camionId     String
+  traveeId     String?
+  mecanicienId String?
 
   typeIntervention     TypeIntervention
   descriptionPanne     String               @db.Text
+  numeroBonCommande    String?
   photoUrl             String?
   configurationArrivee ConfigurationArrivee @default(SOLO)
 
-  dateDebut            DateTime
-  dateFin              DateTime
-  dureeMinutes         Int
+  dateDebut    DateTime
+  dateFin      DateTime
+  dureeMinutes Int
 
-  statut               StatutRDV            @default(CONFIRME)
-  tokenAnnulation      String               @unique @default(cuid())
+  statut          StatutRDV @default(CONFIRME)
+  tokenAnnulation String    @unique @default(cuid())
 
-  client               Client               @relation(fields: [clientId], references: [id])
-  camion               Camion               @relation(fields: [camionId], references: [id])
-  travee               Travee?              @relation(fields: [traveeId], references: [id])
-  mecanicien           Mecanicien?          @relation(fields: [mecanicienId], references: [id])
+  client     Client      @relation(fields: [clientId], references: [id])
+  camion     Camion      @relation(fields: [camionId], references: [id])
+  travee     Travee?     @relation(fields: [traveeId], references: [id])
+  mecanicien Mecanicien? @relation(fields: [mecanicienId], references: [id])
 
-  notificationsLog     NotificationLog[]
+  notificationsLog NotificationLog[]
 
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([dateDebut, dateFin])
+  @@index([traveeId, dateDebut, dateFin])
+  @@index([mecanicienId, dateDebut, dateFin])
 }
 
 model NotificationLog {
-  id           String   @id @default(cuid())
+  id           String  @id @default(cuid())
   rendezVousId String
   type         String
   destinataire String
   sujet        String?
-  corps        String   @db.Text
-  statut       String   @default("ENVOYE")
+  corps        String  @db.Text
+  statut       String  @default("ENVOYE")
 
-  rendezVous   RendezVous @relation(fields: [rendezVousId], references: [id])
+  rendezVous RendezVous @relation(fields: [rendezVousId], references: [id])
 
-  createdAt    DateTime @default(now())
+  createdAt DateTime @default(now())
 }

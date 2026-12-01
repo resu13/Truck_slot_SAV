@@ -19,6 +19,7 @@ export function StepVehicule({ initialData, onNext }: Props) {
   const [searching, setSearching] = useState(false);
   const [searchedOnce, setSearchedOnce] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [erreurRecherche, setErreurRecherche] = useState<string | null>(null);
 
   useEffect(() => {
     const immat = form.immatriculation.trim();
@@ -29,8 +30,10 @@ export function StepVehicule({ initialData, onNext }: Props) {
 
     const timer = setTimeout(async () => {
       setSearching(true);
+      setErreurRecherche(null);
       try {
         const res = await fetch(`/api/camion/${encodeURIComponent(immat)}`);
+        if (!res.ok) throw new Error("Échec de la recherche");
         const data = await res.json();
         setSearchedOnce(true);
 
@@ -41,11 +44,13 @@ export function StepVehicule({ initialData, onNext }: Props) {
             camionId: data.camion.id,
             clientId: data.client.id,
             immatriculation: data.camion.immatriculation,
+            vin: data.camion.vin ?? "",
             marque: data.camion.marque,
             modele: data.camion.modele,
             kilometrage: data.camion.kilometrage,
             longueurType: data.camion.longueurType,
             raisonSociale: data.client.raisonSociale,
+            ice: data.client.ice ?? "",
             typeContrat: data.client.typeContrat,
             gestionnaireNom: data.client.gestionnaireNom,
             gestionnaireEmail: data.client.gestionnaireEmail,
@@ -63,7 +68,7 @@ export function StepVehicule({ initialData, onNext }: Props) {
           }));
         }
       } catch {
-        // Ignorer erreur transitoire pendant la frappe
+        setErreurRecherche("La recherche du véhicule a échoué. Vérifiez votre connexion et réessayez.");
       } finally {
         setSearching(false);
       }
@@ -74,6 +79,10 @@ export function StepVehicule({ initialData, onNext }: Props) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (searching || erreurRecherche) {
+      setErreur("Attendez la fin de la recherche du véhicule avant de continuer.");
+      return;
+    }
     if (form.immatriculation.trim().length < 4) {
       setErreur("Veuillez saisir une immatriculation valide.");
       return;
@@ -112,9 +121,35 @@ export function StepVehicule({ initialData, onNext }: Props) {
                 id="immat"
                 placeholder="Ex : AB-123-CD"
                 value={form.immatriculation}
-                onChange={(e) =>
-                  setForm({ ...form, immatriculation: e.target.value.toUpperCase() })
-                }
+                onChange={(e) => {
+                  setSearchedOnce(false);
+                  setErreurRecherche(null);
+                  setErreur(null);
+                  setForm((prev) => ({
+                    ...prev,
+                    ...(prev.found
+                      ? {
+                          vin: "",
+                          marque: "",
+                          modele: "",
+                          kilometrage: 0,
+                          longueurType: "SOLO" as const,
+                          raisonSociale: "",
+                          ice: "",
+                          typeContrat: "HORS_GARANTIE" as const,
+                          gestionnaireNom: "",
+                          gestionnaireEmail: "",
+                          gestionnaireTel: "",
+                          chauffeurNom: "",
+                          chauffeurTel: "",
+                        }
+                      : {}),
+                    found: false,
+                    clientId: undefined,
+                    camionId: undefined,
+                    immatriculation: e.target.value.toUpperCase(),
+                  }));
+                }}
                 className="uppercase font-mono text-base pr-10"
               />
               <Search className="h-4 w-4 text-slate-400 absolute right-3 top-3" />
@@ -122,6 +157,7 @@ export function StepVehicule({ initialData, onNext }: Props) {
             {searching && (
               <p className="text-xs text-slate-500">Recherche du véhicule en cours...</p>
             )}
+            {erreurRecherche && <p className="text-sm text-red-600" role="alert">{erreurRecherche}</p>}
           </div>
 
           {searchedOnce && form.found && (
@@ -131,16 +167,16 @@ export function StepVehicule({ initialData, onNext }: Props) {
                   <CheckCircle2 className="h-5 w-5 text-[#22c55e]" />
                   Véhicule reconnu : {form.marque} {form.modele}
                 </div>
-                {form.typeContrat === "GARANTIE" && (
+                {form.typeContrat === "GARANTIE_CONSTRUCTEUR" && (
                   <Badge variant="success">
                     <ShieldCheck className="h-3.5 w-3.5 mr-1" />
-                    Sous Garantie
+                    Garantie constructeur
                   </Badge>
                 )}
-                {form.typeContrat === "CONTRAT_ENTRETIEN" && (
+                {form.typeContrat === "CONTRAT_SERVICECARE" && (
                   <Badge variant="success">
                     <ShieldCheck className="h-3.5 w-3.5 mr-1" />
-                    Contrat Actif
+                    Contrat ServiceCare
                   </Badge>
                 )}
                 {form.typeContrat === "HORS_GARANTIE" && (
@@ -154,6 +190,10 @@ export function StepVehicule({ initialData, onNext }: Props) {
                 <p>
                   <strong>Contact :</strong> {form.gestionnaireNom} ({form.gestionnaireTel})
                 </p>
+                {form.ice && <p><strong>ICE :</strong> {form.ice}</p>}
+                {form.vin && <p><strong>VIN :</strong> {form.vin}</p>}
+                <p><strong>Chauffeur :</strong> {form.chauffeurNom || "Non renseigné"} ({form.chauffeurTel || "Non renseigné"})</p>
+                <p><strong>Dernier kilométrage connu :</strong> {form.kilometrage.toLocaleString("fr-FR")} km</p>
               </div>
             </div>
           )}
@@ -181,6 +221,14 @@ export function StepVehicule({ initialData, onNext }: Props) {
                   />
                 </div>
                 <div className="space-y-1.5">
+                  <Label>ICE (optionnel)</Label>
+                  <Input
+                    placeholder="Identifiant commun de l'entreprise"
+                    value={form.ice}
+                    onChange={(e) => setForm({ ...form, ice: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
                   <Label>Marque *</Label>
                   <Input
                     placeholder="Renault, Volvo, Scania..."
@@ -194,6 +242,14 @@ export function StepVehicule({ initialData, onNext }: Props) {
                     placeholder="Ex : T480, FH500"
                     value={form.modele}
                     onChange={(e) => setForm({ ...form, modele: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>VIN (optionnel)</Label>
+                  <Input
+                    placeholder="Numéro d'identification du véhicule"
+                    value={form.vin}
+                    onChange={(e) => setForm({ ...form, vin: e.target.value.toUpperCase() })}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -219,6 +275,21 @@ export function StepVehicule({ initialData, onNext }: Props) {
                     onChange={(e) =>
                       setForm({ ...form, gestionnaireEmail: e.target.value })
                     }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Nom du chauffeur (optionnel)</Label>
+                  <Input
+                    value={form.chauffeurNom}
+                    onChange={(e) => setForm({ ...form, chauffeurNom: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Téléphone du chauffeur (optionnel)</Label>
+                  <Input
+                    type="tel"
+                    value={form.chauffeurTel}
+                    onChange={(e) => setForm({ ...form, chauffeurTel: e.target.value })}
                   />
                 </div>
               </div>

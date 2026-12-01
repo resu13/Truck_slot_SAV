@@ -20,7 +20,14 @@ function getDefaultDateString(): string {
   const d = new Date();
   // Si dimanche, proposer lundi
   if (d.getDay() === 0) d.setDate(d.getDate() + 1);
-  return d.toISOString().split("T")[0];
+  return formatDateLocale(d);
+}
+
+function formatDateLocale(date: Date): string {
+  const annee = date.getFullYear();
+  const mois = String(date.getMonth() + 1).padStart(2, "0");
+  const jour = String(date.getDate()).padStart(2, "0");
+  return `${annee}-${mois}-${jour}`;
 }
 
 export function StepCreneau({
@@ -34,6 +41,7 @@ export function StepCreneau({
   const [creneaux, setCreneaux] = useState<CreneauSelectionne[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [erreurChargement, setErreurChargement] = useState<string | null>(null);
 
   useEffect(() => {
     if (!date) {
@@ -43,31 +51,38 @@ export function StepCreneau({
 
   useEffect(() => {
     if (!date) return;
+    const controller = new AbortController();
     async function chargerCreneaux() {
       setLoading(true);
       setSelectedIdx(null);
+      setErreurChargement(null);
       try {
         const params = new URLSearchParams({
           date,
           typeIntervention: besoin.typeIntervention,
           configurationArrivee: besoin.configurationArrivee,
         });
-        const res = await fetch(`/api/creneaux?${params.toString()}`);
+        const res = await fetch(`/api/creneaux?${params.toString()}`, { signal: controller.signal });
         const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Impossible de charger les créneaux.");
         setCreneaux(data.creneaux ?? []);
-      } catch {
-        setCreneaux([]);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setCreneaux([]);
+          setErreurChargement(error instanceof Error ? error.message : "Impossible de charger les créneaux.");
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
     chargerCreneaux();
+    return () => controller.abort();
   }, [date, besoin.typeIntervention, besoin.configurationArrivee]);
 
   function changerJour(delta: number) {
     const d = new Date(`${date}T12:00:00`);
     d.setDate(d.getDate() + delta);
-    setDate(d.toISOString().split("T")[0]);
+    setDate(formatDateLocale(d));
   }
 
   return (
@@ -88,7 +103,7 @@ export function StepCreneau({
             <Input
               id="date-rdv"
               type="date"
-              min={new Date().toISOString().split("T")[0]}
+              min={formatDateLocale(new Date())}
               value={date}
               onChange={(e) => setDate(e.target.value)}
             />
@@ -101,6 +116,10 @@ export function StepCreneau({
         {loading ? (
           <div className="py-10 text-center text-sm text-slate-500">
             Calcul des disponibilités atelier...
+          </div>
+        ) : erreurChargement ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+            {erreurChargement}
           </div>
         ) : creneaux.length === 0 ? (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center space-y-3">

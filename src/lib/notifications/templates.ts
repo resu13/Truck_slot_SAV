@@ -14,7 +14,15 @@ export const templates = {
     sms: `Bonjour ${p.nomClient}, votre RDV pour le camion ${p.immatriculation} est confirmé le ${p.dateHeureFormatee} à l'atelier TruckSlot (${p.adresseAtelier}). Ticket : ${p.numeroTicket}. Annulation : ${p.lienAnnulation ?? ""}`,
     email: {
       sujet: `[TruckSlot SAV] Confirmation RDV ${p.numeroTicket} — ${p.immatriculation}`,
-      corps: `Bonjour ${p.nomClient},\n\nVotre rendez-vous est confirmé.\n\n- Ticket : ${p.numeroTicket}\n- Véhicule : ${p.immatriculation}\n- Date et heure : ${p.dateHeureFormatee}\n- Travée : ${p.traveeNom ?? "À attribuer"}\n- Adresse : ${p.adresseAtelier}\n\nPour modifier ou annuler votre rendez-vous (jusqu'à la veille) :\n${p.lienAnnulation ?? ""}\n\nCordialement,\nL'équipe TruckSlot SAV`,
+      corps: `Bonjour ${p.nomClient},\n\nVotre rendez-vous est confirmé.\n\n- Ticket : ${p.numeroTicket}\n- Véhicule : ${p.immatriculation}\n- Date et heure : ${p.dateHeureFormatee}\n- Travée : ${p.traveeNom ?? "À attribuer"}\n- Adresse : ${p.adresseAtelier}\n\nPour modifier ou annuler votre rendez-vous avant son début (report soumis au délai minimum de 2 heures) :\n${p.lienAnnulation ?? ""}\n\nCordialement,\nL'équipe TruckSlot SAV`,
+    },
+  }),
+
+  annulationRDV: (p: TemplateParams) => ({
+    sms: `Votre rendez-vous TruckSlot ${p.numeroTicket} pour le camion ${p.immatriculation}, prévu le ${p.dateHeureFormatee}, a été annulé. Pour toute question : ${p.adresseAtelier}.`,
+    email: {
+      sujet: `[TruckSlot SAV] Annulation du rendez-vous ${p.numeroTicket}`,
+      corps: `Bonjour ${p.nomClient},\n\nVotre rendez-vous pour le camion ${p.immatriculation}, prévu le ${p.dateHeureFormatee}, a été annulé.\n\nRéférence ticket : ${p.numeroTicket}\nAtelier : ${p.adresseAtelier}\n\nCordialement,\nL'équipe TruckSlot SAV`,
     },
   }),
 

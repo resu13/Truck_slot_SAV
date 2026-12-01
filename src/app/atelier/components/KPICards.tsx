@@ -1,99 +1,95 @@
-import { Truck, Wrench, CheckCircle2, BarChart3 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, Clock3, Truck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import type { AtelierRdv, AtelierTravee } from "../types";
+
+function getOpeningMinutes(date: string): number {
+  const day = new Date(`${date}T12:00:00`).getDay();
+  if (day === 0) return 0;
+  return day === 6 ? 5 * 60 : 10 * 60;
+}
+
+function getOccupiedMinutes(rdvs: AtelierRdv[], travees: AtelierTravee[], date: string): number {
+  const startOfDay = new Date(`${date}T08:00:00`).getTime();
+  const endOfDay = startOfDay + getOpeningMinutes(date) * 60_000;
+  return travees.reduce((total, travee) => {
+    const intervals = rdvs
+      .filter((rdv) => rdv.traveeId === travee.id && rdv.statut !== "ANNULE")
+      .map((rdv) => ({
+        start: Math.max(startOfDay, new Date(rdv.dateDebut).getTime()),
+        end: Math.min(endOfDay, new Date(rdv.dateFin).getTime()),
+      }))
+      .filter((interval) => interval.end > interval.start)
+      .sort((a, b) => a.start - b.start);
+
+    let occupied = 0;
+    let current: { start: number; end: number } | null = null;
+    for (const interval of intervals) {
+      if (!current) {
+        current = interval;
+      } else if (interval.start <= current.end) {
+        current.end = Math.max(current.end, interval.end);
+      } else {
+        occupied += current.end - current.start;
+        current = interval;
+      }
+    }
+    if (current) occupied += current.end - current.start;
+    return total + occupied;
+  }, 0);
+}
 
 export function KPICards({
   rdvs,
   travees,
+  date,
 }: {
   rdvs: AtelierRdv[];
   travees: AtelierTravee[];
+  date: string;
 }) {
-  const attendus = rdvs.filter((r) => r.statut === "CONFIRME").length;
-  const enCours = rdvs.filter(
-    (r) => r.statut === "EN_COURS" || r.statut === "ARRIVE"
-  ).length;
-  const prets = rdvs.filter((r) => r.statut === "PRET_RETRAIT").length;
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    setNow(Date.now());
+  }, [date]);
 
-  // Capacité journalière : 10h (600 min) par travée active
-  const capaciteTotaleMin = Math.max(1, travees.length * 600);
-  const minutesPlanifiees = rdvs
-    .filter((r) => r.statut !== "ANNULE")
-    .reduce((acc, r) => acc + r.dureeMinutes, 0);
-  const tauxOccupation = Math.min(
-    100,
-    Math.round((minutesPlanifiees / capaciteTotaleMin) * 100)
-  );
+  const attendus = rdvs.filter((rdv) => rdv.statut === "CONFIRME").length;
+  const prets = rdvs.filter((rdv) => rdv.statut === "PRET_RETRAIT").length;
+  const retards = rdvs.filter((rdv) => {
+    const debut = new Date(rdv.dateDebut).getTime();
+    const fin = new Date(rdv.dateFin).getTime();
+    return (
+      (rdv.statut === "CONFIRME" && now - debut > 30 * 60_000) ||
+      ((rdv.statut === "ARRIVE" || rdv.statut === "EN_COURS") && now - fin > 30 * 60_000)
+    );
+  }).length;
+  const capacite = travees.length * getOpeningMinutes(date);
+  const occupation = capacite
+    ? Math.min(100, Math.round((getOccupiedMinutes(rdvs, travees, date) / (capacite * 60_000)) * 100))
+    : 0;
+
+  const cards = [
+    { label: "Véhicules attendus", value: attendus, icon: Truck, color: "text-[#1e3a5f]", bg: "bg-blue-50" },
+    { label: "Occupation des travées", value: `${occupation}%`, icon: Clock3, color: "text-slate-700", bg: "bg-slate-100" },
+    { label: "Prêts en attente de retrait", value: prets, icon: CheckCircle2, color: "text-green-600", bg: "bg-green-50" },
+    { label: "Alertes retard (> 30 min)", value: retards, icon: AlertTriangle, color: retards ? "text-red-600" : "text-slate-600", bg: retards ? "bg-red-50" : "bg-slate-100" },
+  ];
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <Card>
-        <CardContent className="p-4 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-slate-500">
-              Camions attendus
-            </p>
-            <p className="text-2xl font-extrabold text-[#1e3a5f] mt-1">
-              {attendus}
-            </p>
-          </div>
-          <div className="h-11 w-11 rounded-xl bg-blue-50 text-[#1e3a5f] flex items-center justify-center">
-            <Truck className="h-6 w-6" />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-4 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-slate-500">
-              En cours / Arrivés
-            </p>
-            <p className="text-2xl font-extrabold text-[#f97316] mt-1">
-              {enCours}
-            </p>
-          </div>
-          <div className="h-11 w-11 rounded-xl bg-orange-50 text-[#f97316] flex items-center justify-center">
-            <Wrench className="h-6 w-6" />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className={prets > 0 ? "border-green-300 bg-green-50/30" : ""}>
-        <CardContent className="p-4 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-slate-500">
-              Prêts au retrait
-            </p>
-            <p className="text-2xl font-extrabold text-[#22c55e] mt-1">
-              {prets}
-            </p>
-          </div>
-          <div
-            className={`h-11 w-11 rounded-xl bg-green-100 text-[#22c55e] flex items-center justify-center ${
-              prets > 0 ? "animate-pulse" : ""
-            }`}
-          >
-            <CheckCircle2 className="h-6 w-6" />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-4 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-slate-500">
-              Occupation travées
-            </p>
-            <p className="text-2xl font-extrabold text-slate-800 mt-1">
-              {tauxOccupation}%
-            </p>
-          </div>
-          <div className="h-11 w-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
-            <BarChart3 className="h-6 w-6" />
-          </div>
-        </CardContent>
-      </Card>
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {cards.map(({ label, value, icon: Icon, color, bg }) => (
+        <Card key={label} className={label.startsWith("Alertes") && retards ? "border-red-200" : ""}>
+          <CardContent className="flex items-center justify-between gap-2 p-4">
+            <div>
+              <p className="text-xs font-medium text-slate-500">{label}</p>
+              <p className={`mt-1 text-2xl font-extrabold ${color}`}>{value}</p>
+            </div>
+            <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${bg} ${color}`}>
+              <Icon className="h-6 w-6" />
+            </div>
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 }

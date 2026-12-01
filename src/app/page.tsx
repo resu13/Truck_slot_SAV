@@ -2,14 +2,17 @@ import Link from "next/link";
 import { Calendar, Wrench, Bell, Clock, ShieldCheck, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { CompanyFooter, CompanyLogo } from "@/components/CompanyHeaderInfo";
+import { TruckBackground } from "@/components/TruckBackground";
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+    <div className="relative isolate flex min-h-screen flex-col">
+      <TruckBackground overlayClassName="bg-white/35" />
       <header className="bg-[#1e3a5f] text-white shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4 px-4 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="text-2xl">🚛</span>
+            <CompanyLogo />
             <div>
               <span className="font-extrabold text-xl tracking-tight">TruckSlot</span>
               <span className="ml-2 text-xs px-2 py-0.5 rounded bg-white/15 text-slate-200">
@@ -23,7 +26,12 @@ export default function HomePage() {
                 Prendre RDV
               </Button>
             </Link>
-            <Link href="/atelier">
+            <Link href="/suivi">
+              <Button variant="ghost" size="sm" className="text-white hover:bg-white/10 hover:text-white">
+                Suivre un ticket
+              </Button>
+            </Link>
+            <Link href="/atelier/login">
               <Button
                 variant="ghost"
                 size="sm"
@@ -36,7 +44,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="flex-1">
+      <main className="flex-1 bg-white/45">
         <section className="max-w-6xl mx-auto px-4 py-16 text-center space-y-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-100 text-[#1e3a5f] text-xs font-semibold">
             <ShieldCheck className="h-4 w-4" />
@@ -57,7 +65,7 @@ export default function HomePage() {
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <Link href="/atelier">
+            <Link href="/atelier/login">
               <Button size="lg" variant="outline" className="text-base px-8">
                 <Wrench className="h-5 w-5" />
                 Espace Chef d&apos;Atelier
@@ -105,9 +113,7 @@ export default function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-6 px-4 text-center text-xs text-slate-500">
-        TruckSlot SAV • 123 Rue de l&apos;Atelier, 75000 Paris • Ouvert Lundi–Vendredi 08h–18h &amp; Samedi 08h–13h
-      </footer>
+      <CompanyFooter />
     </div>
   );
 }

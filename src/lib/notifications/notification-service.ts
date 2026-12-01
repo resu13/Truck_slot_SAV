@@ -65,6 +65,36 @@ export async function notifierConfirmationRDV(rdvId: string): Promise<void> {
   }
 }
 
+export async function notifierAnnulationRDV(rdvId: string): Promise<void> {
+  try {
+    const rdv = await loadRdv(rdvId);
+    if (!rdv) return;
+
+    const msg = templates.annulationRDV({
+      nomClient: rdv.client.gestionnaireNom || rdv.client.raisonSociale,
+      immatriculation: rdv.camion.immatriculation,
+      numeroTicket: rdv.numeroTicket,
+      dateHeureFormatee: formatDateFr(rdv.dateDebut),
+      adresseAtelier: ATELIER_ADRESSE,
+    });
+
+    await sendEmail(
+      rdv.client.gestionnaireEmail,
+      msg.email.sujet,
+      msg.email.corps,
+      rdv.id
+    );
+    if (rdv.client.chauffeurTel) {
+      await sendSMS(rdv.client.chauffeurTel, msg.sms, rdv.id);
+    }
+    if (rdv.client.gestionnaireTel) {
+      await sendSMS(rdv.client.gestionnaireTel, msg.sms, rdv.id);
+    }
+  } catch (error) {
+    console.error("notifierAnnulationRDV error:", error);
+  }
+}
+
 export async function notifierRappelJMoinsUn(rdvId: string): Promise<void> {
   try {
     const rdv = await loadRdv(rdvId);

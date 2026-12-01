@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Truck, Wrench, User, FileText } from "lucide-react";
+import { Clipboard, FileText, Truck, User, Wrench } from "lucide-react";
 import {
   Dialog,
   DialogHeader,
@@ -11,162 +11,303 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { TYPES_INTERVENTION_LABELS } from "@/lib/constants";
 import { StatutBadge } from "./StatutBadge";
-import type { AtelierRdv } from "../types";
+import type { AtelierMecanicien, AtelierRdv } from "../types";
+
+function isOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
+  return aStart < bEnd && aEnd > bStart;
+}
 
 export function FicheIntervention({
   rdv,
   open,
+  mecaniciens,
+  rdvs,
   onOpenChange,
   onStatutUpdated,
+  onAffectationUpdated,
 }: {
   rdv: AtelierRdv | null;
   open: boolean;
+  mecaniciens: AtelierMecanicien[];
+  rdvs: AtelierRdv[];
   onOpenChange: (open: boolean) => void;
   onStatutUpdated: () => void;
+  onAffectationUpdated: () => void;
 }) {
   const [loading, setLoading] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [vinCopie, setVinCopie] = useState(false);
+  const [clotureConfirmee, setClotureConfirmee] = useState(false);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    setErreur(null);
+    setVinCopie(false);
+    setClotureConfirmee(false);
+  }, [rdv?.id]);
+
+  useEffect(() => {
+    const dossier = rdv;
+    if (!open || !dossier) {
+      setPhotoUrl(null);
+      return;
+    }
+    const rdvId = dossier.id;
+    let active = true;
+    async function chargerPhoto() {
+      try {
+        const res = await fetch(`/api/atelier/photo/${rdvId}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Chargement de la photo impossible.");
+        if (active) setPhotoUrl(data.photoUrl ?? null);
+      } catch (error) {
+        if (active) setErreur(error instanceof Error ? error.message : "Chargement de la photo impossible.");
+      }
+    }
+    chargerPhoto();
+    return () => { active = false; };
+  }, [open, rdv?.id]);
+
+  const techniciensDisponibles = useMemo(() => {
+    if (!rdv) return [];
+    const start = new Date(rdv.dateDebut).getTime();
+    const end = new Date(rdv.dateFin).getTime();
+    return mecaniciens.filter((technicien) =>
+      technicien.estActif &&
+      technicien.estDisponible &&
+      (technicien.id === rdv.mecanicienId ||
+        (!rdvs.some((other) =>
+          other.id !== rdv.id &&
+          other.mecanicienId === technicien.id &&
+          other.statut !== "ANNULE" &&
+          other.statut !== "CLOTURE" &&
+          isOverlap(
+            start,
+            end,
+            new Date(other.dateDebut).getTime(),
+            new Date(other.dateFin).getTime()
+          )
+        ) &&
+        !technicien.indisponibilites?.some((absence) =>
+          isOverlap(
+            start,
+            end,
+            new Date(absence.dateDebut).getTime(),
+            new Date(absence.dateFin).getTime()
+          )
+        )))
+    );
+  }, [mecaniciens, rdv, rdvs]);
 
   if (!rdv) return null;
 
   async function changerStatut(nouveauStatut: string) {
     if (!rdv) return;
     setLoading(true);
+    setErreur(null);
     try {
       const res = await fetch("/api/atelier/statut", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rdvId: rdv.id, nouveauStatut }),
       });
-      if (res.ok) {
-        onStatutUpdated();
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Impossible de modifier le statut.");
+      onStatutUpdated();
+      if (nouveauStatut === "CLOTURE") {
+        setClotureConfirmee(true);
+      } else {
         onOpenChange(false);
       }
+    } catch (error) {
+      setErreur(error instanceof Error ? error.message : "Erreur lors de la mise à jour.");
     } finally {
       setLoading(false);
     }
   }
+
+  async function affecterTechnicien(mecanicienId: string) {
+    if (!rdv) return;
+    setLoading(true);
+    setErreur(null);
+    try {
+      const res = await fetch("/api/atelier/affectation", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rdvId: rdv.id, mecanicienId: mecanicienId || null }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Affectation impossible.");
+      onAffectationUpdated();
+    } catch (error) {
+      setErreur(error instanceof Error ? error.message : "Erreur lors de l'affectation.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function copierVin() {
+    if (!rdv?.camion.vin) return;
+    try {
+      await navigator.clipboard.writeText(rdv.camion.vin);
+      setVinCopie(true);
+      window.setTimeout(() => setVinCopie(false), 1800);
+    } catch {
+      setErreur("Copie du VIN impossible dans ce navigateur.");
+    }
+  }
+
+  const estTerminal = rdv.statut === "CLOTURE" || rdv.statut === "ANNULE";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogHeader>
         <div className="flex flex-wrap items-center gap-3">
           <DialogTitle className="text-2xl font-mono text-[#1e3a5f]">
-            {rdv.camion.immatriculation}
+            {rdv.numeroTicket}
           </DialogTitle>
           <StatutBadge statut={rdv.statut} />
         </div>
-        <p className="text-xs text-slate-500">
-          Ticket {rdv.numeroTicket} • {rdv.client.raisonSociale}
+        <p className="text-sm text-slate-500">
+          {rdv.camion.immatriculation} · {rdv.camion.marque} {rdv.camion.modele} · {rdv.client.raisonSociale}
         </p>
       </DialogHeader>
 
-      <DialogContent className="space-y-4 text-sm">
-        <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
-          <div className="flex items-start gap-2">
-            <Truck className="h-4 w-4 text-[#1e3a5f] mt-0.5" />
+      <DialogContent className="max-h-[75vh] space-y-5 overflow-y-auto text-sm">
+        <section className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h3 className="mb-3 flex items-center gap-2 font-bold text-[#1e3a5f]">
+            <Truck className="h-4 w-4" /> Véhicule &amp; dossier
+          </h3>
+          <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+            <div><dt className="text-xs text-slate-500">Immatriculation</dt><dd className="font-semibold">{rdv.camion.immatriculation}</dd></div>
+            <div><dt className="text-xs text-slate-500">Gamme / modèle</dt><dd className="font-semibold">{rdv.camion.marque} {rdv.camion.modele}</dd></div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-slate-500">VIN</dt>
+              <dd className="flex flex-wrap items-center gap-2 font-mono font-semibold">
+                {rdv.camion.vin || "Non renseigné"}
+                {rdv.camion.vin && (
+                  <Button type="button" size="sm" variant="outline" onClick={copierVin} disabled={loading}>
+                    <Clipboard className="h-3.5 w-3.5" /> {vinCopie ? "Copié" : "Copier le VIN"}
+                  </Button>
+                )}
+              </dd>
+            </div>
+            <div><dt className="text-xs text-slate-500">Kilométrage</dt><dd className="font-semibold">{rdv.camion.kilometrage.toLocaleString("fr-FR")} km</dd></div>
+            <div><dt className="text-xs text-slate-500">Configuration</dt><dd className="font-semibold">{rdv.configurationArrivee === "ATTELE" ? "ATTELE · ensemble routier" : "SOLO · tracteur seul"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Société</dt><dd className="font-semibold">{rdv.client.raisonSociale}</dd></div>
+            <div><dt className="text-xs text-slate-500">ICE</dt><dd className="font-semibold">{rdv.client.ice || "Non renseigné"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Bon de commande</dt><dd className="font-semibold">{rdv.numeroBonCommande || "Non renseigné"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Prise en charge</dt><dd className="font-semibold">{rdv.client.typeContrat.replaceAll("_", " ")}</dd></div>
+          </dl>
+        </section>
+
+        <section className="rounded-lg border border-slate-200 p-4">
+          <h3 className="mb-3 flex items-center gap-2 font-bold text-[#1e3a5f]">
+            <User className="h-4 w-4" /> Contacts
+          </h3>
+          <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <div className="font-semibold">
-                {rdv.camion.marque} {rdv.camion.modele}
-              </div>
-              <div className="text-xs text-slate-500">
-                {rdv.camion.kilometrage.toLocaleString("fr-FR")} km •{" "}
-                {rdv.configurationArrivee}
-              </div>
+              <p className="text-xs font-semibold uppercase text-slate-500">Gestionnaire</p>
+              <p className="font-semibold">{rdv.client.gestionnaireNom}</p>
+              <p className="text-slate-600">{rdv.client.gestionnaireTel}</p>
+              <p className="break-all text-slate-600">{rdv.client.gestionnaireEmail}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase text-slate-500">Chauffeur</p>
+              <p className="font-semibold">{rdv.client.chauffeurNom || "Non renseigné"}</p>
+              <p className="text-slate-600">{rdv.client.chauffeurTel || "Téléphone non renseigné"}</p>
             </div>
           </div>
+        </section>
 
-          <div className="flex items-start gap-2">
-            <User className="h-4 w-4 text-[#1e3a5f] mt-0.5" />
-            <div>
-              <div className="font-semibold">
-                {rdv.mecanicien?.nom ?? "Non assigné"}
-              </div>
-              <div className="text-xs text-slate-500">
-                {rdv.travee?.nom ?? "Travée non assignée"}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 font-semibold text-[#1e3a5f]">
+        <section className="space-y-2">
+          <h3 className="flex items-center gap-2 font-bold text-[#1e3a5f]">
             <Wrench className="h-4 w-4" />
-            {TYPES_INTERVENTION_LABELS[rdv.typeIntervention] ??
-              rdv.typeIntervention}{" "}
-            ({rdv.dureeMinutes} min)
-          </div>
-          <p className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 whitespace-pre-wrap">
+            {TYPES_INTERVENTION_LABELS[rdv.typeIntervention] ?? rdv.typeIntervention} · {rdv.dureeMinutes} min
+          </h3>
+          <p className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-700">
             {rdv.descriptionPanne}
           </p>
-        </div>
+        </section>
 
-        {rdv.photoUrl && (
+        {photoUrl && (
           <div>
-            <p className="text-xs font-medium text-slate-500 mb-1">
-              Photo jointe par le chauffeur :
-            </p>
-            <img
-              src={rdv.photoUrl}
-              alt="Photo panne"
-              className="max-h-48 rounded-lg border border-slate-200 object-cover"
-            />
+            <p className="mb-1 text-xs font-medium text-slate-500">Photo jointe</p>
+            <img src={photoUrl} alt="Photo du défaut signalé" className="max-h-48 rounded-lg border border-slate-200 object-cover" />
+          </div>
+        )}
+
+        <section className="rounded-lg border border-blue-200 bg-blue-50/60 p-4">
+          <label htmlFor="technicien" className="mb-2 block font-semibold text-[#1e3a5f]">
+            Technicien affecté
+          </label>
+          <Select
+            id="technicien"
+            value={rdv.mecanicienId ?? ""}
+            disabled={loading || estTerminal}
+            onChange={(event) => affecterTechnicien(event.target.value)}
+          >
+            <option value="">À affecter</option>
+            {rdv.mecanicien && !techniciensDisponibles.some((technicien) => technicien.id === rdv.mecanicienId) && (
+              <option value={rdv.mecanicien.id}>{rdv.mecanicien.nom} · affectation actuelle</option>
+            )}
+            {techniciensDisponibles.map((technicien) => (
+              <option key={technicien.id} value={technicien.id}>
+                {technicien.nom} · {technicien.specialite.replaceAll("_", " ")}
+              </option>
+            ))}
+          </Select>
+          <p className="mt-1 text-xs text-slate-500">
+            La disponibilité est revérifiée par le serveur pour tout le créneau.
+          </p>
+        </section>
+
+        {erreur && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{erreur}</p>}
+
+        {clotureConfirmee && (
+          <div className="rounded-lg border border-green-200 bg-green-50 p-4">
+            <p className="font-bold text-green-900">Dossier clôturé · fiche de sortie disponible</p>
+            <p className="mt-1 text-sm text-green-800">Ouvrez le récapitulatif pour l’imprimer ou l’enregistrer en PDF.</p>
+            <Link href={`/rdv/${rdv.tokenAnnulation}/bon-sortie`} target="_blank" className="mt-3 inline-block">
+              <Button type="button" variant="green"><FileText className="h-4 w-4" /> Ouvrir la fiche imprimable</Button>
+            </Link>
           </div>
         )}
       </DialogContent>
 
-      <DialogFooter>
-        {(rdv.statut === "PRET_RETRAIT" || rdv.statut === "CLOTURE") && (
-          <Link href={`/rdv/${rdv.tokenAnnulation}/bon-sortie`} target="_blank">
-            <Button type="button" variant="outline">
-              <FileText className="h-4 w-4" />
-              Bon de sortie
-            </Button>
-          </Link>
-        )}
-
+      <DialogFooter className="flex-wrap">
         {rdv.statut === "CONFIRME" && (
-          <Button
-            type="button"
-            disabled={loading}
-            onClick={() => changerStatut("ARRIVE")}
-          >
-            🚛 Marquer Arrivé à l&apos;atelier
+          <Button type="button" disabled={loading} onClick={() => changerStatut("ARRIVE")}>
+            🚛 Marquer arrivé
           </Button>
         )}
-
         {rdv.statut === "ARRIVE" && (
-          <Button
-            type="button"
-            variant="orange"
-            disabled={loading}
-            onClick={() => changerStatut("EN_COURS")}
-          >
+          <Button type="button" variant="orange" disabled={loading} onClick={() => changerStatut("EN_COURS")}>
             🔧 Démarrer l&apos;intervention
           </Button>
         )}
-
         {rdv.statut === "EN_COURS" && (
-          <Button
-            type="button"
-            variant="green"
-            disabled={loading}
-            onClick={() => changerStatut("PRET_RETRAIT")}
-          >
-            ✅ Camion Prêt (Notifier client)
+          <Button type="button" variant="green" disabled={loading} onClick={() => changerStatut("PRET_RETRAIT")}>
+            ✅ Camion prêt · notifier client
           </Button>
         )}
-
         {rdv.statut === "PRET_RETRAIT" && (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={loading}
-            onClick={() => changerStatut("CLOTURE")}
-          >
+          <Button type="button" variant="secondary" disabled={loading} onClick={() => changerStatut("CLOTURE")}>
             🏁 Clôturer le dossier
           </Button>
+        )}
+        {!estTerminal && (
+          <Button type="button" variant="destructive" disabled={loading} onClick={() => changerStatut("ANNULE")}>
+            Annuler le rendez-vous
+          </Button>
+        )}
+        {(rdv.statut === "PRET_RETRAIT" || rdv.statut === "CLOTURE") && (
+          <Link href={`/rdv/${rdv.tokenAnnulation}/bon-sortie`} target="_blank">
+            <Button type="button" variant="outline"><FileText className="h-4 w-4" /> Bon de sortie</Button>
+          </Link>
         )}
       </DialogFooter>
     </Dialog>

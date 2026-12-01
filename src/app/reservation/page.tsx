@@ -8,6 +8,8 @@ import { StepVehicule } from "./components/StepVehicule";
 import { StepBesoin } from "./components/StepBesoin";
 import { StepCreneau } from "./components/StepCreneau";
 import { StepConfirmation } from "./components/StepConfirmation";
+import { CompanyLogo } from "@/components/CompanyHeaderInfo";
+import { TruckBackground } from "@/components/TruckBackground";
 import type {
   CreneauSelectionne,
   RdvConfirme,
@@ -24,11 +26,13 @@ export default function ReservationPage() {
   const [vehicule, setVehicule] = useState<StepVehiculeData>({
     found: false,
     immatriculation: "",
+    vin: "",
     marque: "",
     modele: "",
     kilometrage: 0,
     longueurType: "SOLO",
     raisonSociale: "",
+    ice: "",
     typeContrat: "HORS_GARANTIE",
     gestionnaireNom: "",
     gestionnaireEmail: "",
@@ -56,6 +60,7 @@ export default function ReservationPage() {
           : {
               newClient: {
                 raisonSociale: vehicule.raisonSociale,
+                ice: vehicule.ice,
                 gestionnaireNom: vehicule.gestionnaireNom || vehicule.raisonSociale,
                 gestionnaireEmail: vehicule.gestionnaireEmail,
                 gestionnaireTel: vehicule.gestionnaireTel,
@@ -63,11 +68,18 @@ export default function ReservationPage() {
                 chauffeurTel: vehicule.chauffeurTel || vehicule.gestionnaireTel,
               },
             }),
+        ...(vehicule.clientId
+          ? {
+              chauffeurNom: vehicule.chauffeurNom,
+              chauffeurTel: vehicule.chauffeurTel,
+            }
+          : {}),
         ...(vehicule.camionId
           ? { camionId: vehicule.camionId }
           : {
               newCamion: {
                 immatriculation: vehicule.immatriculation,
+                vin: vehicule.vin || undefined,
                 marque: vehicule.marque,
                 modele: vehicule.modele,
                 kilometrage: besoin.kilometrage,
@@ -107,11 +119,12 @@ export default function ReservationPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc]">
+    <div className="relative isolate min-h-screen">
+      <TruckBackground overlayClassName="bg-white/40" />
       <header className="bg-[#1e3a5f] text-white py-4 px-4 shadow-sm">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
+        <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2 font-bold text-lg">
-            <span>🚛</span>
+            <CompanyLogo />
             <span>TruckSlot SAV</span>
           </Link>
           <Link
@@ -145,6 +158,7 @@ export default function ReservationPage() {
         {etape === 2 && (
           <StepBesoin
             initialData={besoin}
+            kilometrageConnu={vehicule.kilometrage}
             onBack={() => setEtape(1)}
             onNext={(data) => {
               setBesoin(data);

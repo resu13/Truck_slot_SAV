@@ -33,9 +33,12 @@ export function genererBonSortieHTML(rdv: RdvComplet): string {
   return `
     <div style="font-family: Inter, system-ui, sans-serif; max-width: 800px; margin: 0 auto; color: #0f172a; padding: 32px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #1e3a5f; padding-bottom: 20px; margin-bottom: 24px;">
-        <div>
-          <h1 style="margin: 0; font-size: 24px; color: #1e3a5f; font-weight: 800;">🚛 ${ATELIER_NOM}</h1>
-          <p style="margin: 4px 0 0; font-size: 13px; color: #64748b;">${ATELIER_ADRESSE}</p>
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <img src="/man-logo.webp" alt="MAN Truck &amp; Bus" style="width: 100px; height: auto; object-fit: contain;" />
+          <div>
+            <h1 style="margin: 0; font-size: 24px; color: #1e3a5f; font-weight: 800;">${ATELIER_NOM}</h1>
+            <p style="margin: 4px 0 0; font-size: 13px; color: #64748b;">${ATELIER_ADRESSE}</p>
+          </div>
         </div>
         <div style="text-align: right;">
           <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b;">Bon de Sortie Atelier</div>
@@ -49,8 +52,10 @@ export function genererBonSortieHTML(rdv: RdvComplet): string {
           <h2 style="margin: 0 0 10px; font-size: 13px; text-transform: uppercase; color: #1e3a5f;">Client</h2>
           <p style="margin: 4px 0;"><strong>Société :</strong> ${rdv.client.raisonSociale}</p>
           <p style="margin: 4px 0;"><strong>Gestionnaire :</strong> ${rdv.client.gestionnaireNom}</p>
+          <p style="margin: 4px 0;"><strong>ICE :</strong> ${rdv.client.ice ?? "Non renseigné"}</p>
           <p style="margin: 4px 0;"><strong>Tél :</strong> ${rdv.client.gestionnaireTel}</p>
           <p style="margin: 4px 0;"><strong>Chauffeur :</strong> ${rdv.client.chauffeurNom ?? "Non renseigné"}</p>
+          <p style="margin: 4px 0;"><strong>Tél. chauffeur :</strong> ${rdv.client.chauffeurTel ?? "Non renseigné"}</p>
         </div>
         <div style="background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0;">
           <h2 style="margin: 0 0 10px; font-size: 13px; text-transform: uppercase; color: #1e3a5f;">Véhicule</h2>
@@ -65,6 +70,7 @@ export function genererBonSortieHTML(rdv: RdvComplet): string {
         <h2 style="margin: 0 0 12px; font-size: 13px; text-transform: uppercase; color: #1e3a5f;">Détails de l'intervention</h2>
         <p style="margin: 4px 0;"><strong>Type :</strong> ${typeLabel} (${rdv.configurationArrivee})</p>
         <p style="margin: 4px 0;"><strong>Date d'entrée :</strong> ${dateIntervention} — <strong>Durée prévue :</strong> ${rdv.dureeMinutes} min</p>
+        <p style="margin: 4px 0;"><strong>Bon de commande :</strong> ${rdv.numeroBonCommande ?? "Non renseigné"}</p>
         <p style="margin: 4px 0;"><strong>Travée :</strong> ${rdv.travee?.nom ?? "—"} &nbsp;|&nbsp; <strong>Mécanicien :</strong> ${rdv.mecanicien?.nom ?? "—"}</p>
         <p style="margin: 12px 0 4px;"><strong>Travaux / Panne signalée :</strong></p>
         <p style="margin: 0; white-space: pre-wrap; color: #334155;">${rdv.descriptionPanne}</p>
@@ -80,6 +86,14 @@ export function genererBonSortieHTML(rdv: RdvComplet): string {
           <div style="height: 60px;"></div>
         </div>
       </div>
+
+      <footer style="margin-top: 24px; padding-top: 10px; border-top: 1px solid #cbd5e1; color: #475569; font-size: 8px; line-height: 1.5; break-inside: avoid;">
+        <div>Route côtière 111, km 10 600 — Quartier industriel Aïn Sebaâ, 20 590 Casablanca, Maroc</div>
+        <div>Société Anonyme au capital de 100 000 000,00 MAD · R.C. Casablanca : 63 401 · Patente : 306 53 392</div>
+        <div>I.F. : 01900292 · C.N.S.S. : 2159813 · I.C.E. : 001529444000046 · Tél. : +212 522 350 750 / 522 350 053 / 522 350 462 · Fax : +212 522 355 448</div>
+        <div>Email : <a href="mailto:man@sefamar.ma" style="color: inherit; text-decoration: none;">man@sefamar.ma</a> · Internet : <a href="https://www.manmaroc.ma" style="color: inherit; text-decoration: none;">www.manmaroc.ma</a></div>
+        <div>BMCI — Agence Zenata, compte n° 013.780.01075.00038600140.48 · AWB, compte n° 007.780.00.05419000000186.55</div>
+      </footer>
     </div>
   `;
 }

@@ -23,17 +23,24 @@ const INTERVENTIONS: Array<{
 
 interface Props {
   initialData: StepBesoinData;
+  kilometrageConnu: number;
   onBack: () => void;
   onNext: (data: StepBesoinData) => void;
 }
 
-export function StepBesoin({ initialData, onBack, onNext }: Props) {
+export function StepBesoin({ initialData, kilometrageConnu, onBack, onNext }: Props) {
   const [form, setForm] = useState<StepBesoinData>(initialData);
   const [erreur, setErreur] = useState<string | null>(null);
 
   function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!file.type.startsWith("image/") || file.size > 2 * 1024 * 1024) {
+      setErreur("Choisissez une image de 2 Mo maximum.");
+      e.target.value = "";
+      return;
+    }
+    setErreur(null);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
@@ -116,6 +123,11 @@ export function StepBesoin({ initialData, onBack, onNext }: Props) {
                   setForm({ ...form, kilometrage: Number(e.target.value) || 0 })
                 }
               />
+              {kilometrageConnu > 0 && form.kilometrage < kilometrageConnu && (
+                <p className="text-sm text-amber-700" role="status">
+                  Le kilométrage saisi est inférieur au dernier relevé connu ({kilometrageConnu.toLocaleString("fr-FR")} km). Vérifiez-le avant de continuer.
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">

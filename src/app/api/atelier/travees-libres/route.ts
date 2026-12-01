@@ -1,44 +1,67 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { connection, NextRequest, NextResponse } from "next/server";
 import { StatutRDV } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { DUREES_INTERVENTION } from "@/lib/constants";
+import { ConfigurationArrivee } from "@prisma/client";
+import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  await connection();
+
   try {
-    const maintenant = new Date();
+    const auth = await getAtelierApiUser(request);
+    if (!auth.user) return auth.response;
 
-    const [travees, rdvsEnCours, mecaniciens] = await Promise.all([
+    const configParam = request.nextUrl.searchParams.get("configurationArrivee") ?? "SOLO";
+    if (!Object.values(ConfigurationArrivee).includes(configParam as ConfigurationArrivee)) {
+      return NextResponse.json({ error: "Configuration invalide." }, { status: 400 });
+    }
+
+    const debut = new Date();
+    const fin = new Date(debut.getTime() + DUREES_INTERVENTION.URGENCE * 60_000);
+    const [traveesActives, mecaniciensActifs, rdvs, indisponibilites] = await Promise.all([
       prisma.travee.findMany({
-        where: { estActive: true },
+        where: {
+          estActive: true,
+          ...(configParam === "ATTELE" ? { accepteAttele: true } : {}),
+        },
         orderBy: { nom: "asc" },
+        select: { id: true, nom: true, accepteAttele: true, estActive: true },
+      }),
+      prisma.mecanicien.findMany({
+        where: { estActif: true, estDisponible: true },
+        orderBy: { nom: "asc" },
+        select: { id: true, nom: true, specialite: true, estActif: true, estDisponible: true },
       }),
       prisma.rendezVous.findMany({
         where: {
-          statut: { in: [StatutRDV.ARRIVE, StatutRDV.EN_COURS] },
-          dateDebut: { lte: maintenant },
-          dateFin: { gte: maintenant },
+          statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
+          dateDebut: { lt: fin },
+          dateFin: { gt: debut },
         },
         select: { traveeId: true, mecanicienId: true },
       }),
-      prisma.mecanicien.findMany({
-        where: { estDisponible: true },
-        orderBy: { nom: "asc" },
+      prisma.indisponibiliteMecanicien.findMany({
+        where: { dateDebut: { lt: fin }, dateFin: { gt: debut } },
+        select: { mecanicienId: true },
       }),
     ]);
 
-    const traveesOccupees = new Set(
-      rdvsEnCours.map((r) => r.traveeId).filter(Boolean)
-    );
-
-    const traveesLibres = travees.filter((t) => !traveesOccupees.has(t.id));
-
+    const traveesOccupees = new Set(rdvs.map((rdv) => rdv.traveeId).filter(Boolean));
+    const mecaniciensOccupes = new Set(rdvs.map((rdv) => rdv.mecanicienId).filter(Boolean));
+    const mecaniciensIndisponibles = new Set(indisponibilites.map((absence) => absence.mecanicienId));
     return NextResponse.json({
-      traveesLibres: traveesLibres.length > 0 ? traveesLibres : travees,
-      mecaniciens,
+      debut: debut.toISOString(),
+      fin: fin.toISOString(),
+      traveesLibres: traveesActives.filter((travee) => !traveesOccupees.has(travee.id)),
+      mecaniciens: mecaniciensActifs.filter((mecanicien) =>
+        !mecaniciensOccupes.has(mecanicien.id) && !mecaniciensIndisponibles.has(mecanicien.id)
+      ),
     });
   } catch (error) {
     console.error("Erreur GET /api/atelier/travees-libres:", error);
     return NextResponse.json(
-      { error: "Erreur lors du chargement des travées libres." },
+      { error: "Erreur lors du chargement des ressources disponibles." },
       { status: 500 }
     );
   }

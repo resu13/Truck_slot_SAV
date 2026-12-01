@@ -1,4 +1,15 @@
-import { PrismaClient, TypeContrat, LongueurType, Specialite, TypeIntervention, ConfigurationArrivee, StatutRDV } from "@prisma/client";
+import { randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
+import {
+  PrismaClient,
+  TypeContrat,
+  LongueurType,
+  Specialite,
+  TypeIntervention,
+  ConfigurationArrivee,
+  StatutRDV,
+  RoleUtilisateurAtelier,
+} from "@prisma/client";
 
 const prisma = new PrismaClient({
   log: ["query", "error"],
@@ -17,8 +28,63 @@ function getDateDemainAt(heure: number, minute: number): Date {
   return d;
 }
 
+async function createDemoAtelierUsers(): Promise<void> {
+  const accounts = [
+    {
+      name: process.env.ATELIER_CHEF_NAME ?? "Chef d'atelier MAN",
+      email: (process.env.ATELIER_CHEF_EMAIL ?? "chef@truckslot.local").trim().toLowerCase(),
+      password: process.env.ATELIER_CHEF_PASSWORD,
+      role: RoleUtilisateurAtelier.CHEF_ATELIER,
+    },
+    {
+      name: process.env.ATELIER_RECEPTIONNAIRE_NAME ?? "Réceptionnaire MAN",
+      email: (process.env.ATELIER_RECEPTIONNAIRE_EMAIL ?? "receptionnaire@truckslot.local").trim().toLowerCase(),
+      password: process.env.ATELIER_RECEPTIONNAIRE_PASSWORD,
+      role: RoleUtilisateurAtelier.RECEPTIONNAIRE,
+    },
+  ];
+
+  for (const account of accounts) {
+    const existing = await prisma.utilisateurAtelier.findUnique({ where: { email: account.email } });
+    if (existing && !account.password) {
+      console.log(`ℹ️  Compte ${account.email} déjà présent; mot de passe conservé.`);
+      continue;
+    }
+
+    const password = account.password ?? randomBytes(24).toString("base64url");
+    const motDePasse = await bcrypt.hash(password, 12);
+    if (existing) {
+      await prisma.utilisateurAtelier.update({
+        where: { id: existing.id },
+        data: { nom: account.name, role: account.role, actif: true, motDePasse },
+      });
+    } else {
+      await prisma.utilisateurAtelier.create({
+        data: {
+          nom: account.name,
+          email: account.email,
+          motDePasse,
+          role: account.role,
+          actif: true,
+        },
+      });
+    }
+
+    console.log("─────────────────────────────────────────");
+    console.log(`Compte atelier ${account.role}:`);
+    console.log(`   E-mail       : ${account.email}`);
+    console.log(`   Mot de passe : ${password}`);
+    console.log("─────────────────────────────────────────");
+  }
+}
+
 async function main(): Promise<void> {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Le seed de démonstration est désactivé en production.");
+  }
+
   console.log("🌱 Début du seed TruckSlot...");
+  await createDemoAtelierUsers();
 
   // ─── 1. Nettoyage dans l'ordre inverse des dépendances ───────────────────────
   await prisma.$transaction([
@@ -62,28 +128,28 @@ async function main(): Promise<void> {
     prisma.mecanicien.create({
       data: {
         nom: "Ahmed Benali",
-        specialite: Specialite.MECANIQUE,
+        specialite: Specialite.POLYVALENT,
         estDisponible: true,
       },
     }),
     prisma.mecanicien.create({
       data: {
         nom: "Marie Dupont",
-        specialite: Specialite.DIAGNOSTIC,
+        specialite: Specialite.DIAGNOSTIC_MAN_CATS,
         estDisponible: true,
       },
     }),
     prisma.mecanicien.create({
       data: {
         nom: "Karim Rousseau",
-        specialite: Specialite.HYDRAULIQUE,
+        specialite: Specialite.HYDRAULIQUE_CARROSSERIE,
         estDisponible: false,
       },
     }),
     prisma.mecanicien.create({
       data: {
         nom: "Jean-Pierre Martin",
-        specialite: Specialite.MECANIQUE,
+        specialite: Specialite.MECANIQUE_LOURDE,
         estDisponible: true,
       },
     }),
@@ -101,7 +167,7 @@ async function main(): Promise<void> {
         gestionnaireTel: "+33 6 12 34 56 78",
         chauffeurNom: "Marc Leroy",
         chauffeurTel: "+33 6 98 76 54 32",
-        typeContrat: TypeContrat.GARANTIE,
+        typeContrat: TypeContrat.GARANTIE_CONSTRUCTEUR,
         camions: {
           create: [
             {
@@ -133,7 +199,7 @@ async function main(): Promise<void> {
         gestionnaireTel: "+33 6 23 45 67 89",
         chauffeurNom: "Thomas Moreau",
         chauffeurTel: "+33 6 87 65 43 21",
-        typeContrat: TypeContrat.CONTRAT_ENTRETIEN,
+        typeContrat: TypeContrat.CONTRAT_SERVICECARE,
         camions: {
           create: [
             {
@@ -219,7 +285,7 @@ async function main(): Promise<void> {
     // RDV 1 — EN COURS : Révision Renault Attélé de Durand, Travée 2 Grand Format
     prisma.rendezVous.create({
       data: {
-        numeroTicket: "TS-2026-0001",
+        numeroTicket: "MAN-2026-0001",
         clientId: clientDurand.id,
         camionId: camionDurand1.id,
         traveeId: travee2.id,
@@ -237,7 +303,7 @@ async function main(): Promise<void> {
     // RDV 2 — ARRIVE : Diagnostic Mercedes de Logistique Express, Travée 3 Diagnostic
     prisma.rendezVous.create({
       data: {
-        numeroTicket: "TS-2026-0002",
+        numeroTicket: "MAN-2026-0002",
         clientId: clientLogistique.id,
         camionId: camionLogistique1.id,
         traveeId: travee3.id,
@@ -255,7 +321,7 @@ async function main(): Promise<void> {
     // RDV 3 — PRET_RETRAIT : Panne DAF Solo de Martin, Travée 1 Fosse
     prisma.rendezVous.create({
       data: {
-        numeroTicket: "TS-2026-0003",
+        numeroTicket: "MAN-2026-0003",
         clientId: clientMartin.id,
         camionId: camionMartin1.id,
         traveeId: travee1.id,
@@ -273,7 +339,7 @@ async function main(): Promise<void> {
     // RDV 4 — CONFIRME : Urgence Volvo Solo de Durand, demain matin
     prisma.rendezVous.create({
       data: {
-        numeroTicket: "TS-2026-0004",
+        numeroTicket: "MAN-2026-0004",
         clientId: clientDurand.id,
         camionId: camionDurand2.id,
         traveeId: null,

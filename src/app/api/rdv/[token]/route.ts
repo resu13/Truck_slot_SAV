@@ -1,21 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { StatutRDV } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import {
+  annulerRendezVous,
+  replanifierRendezVous,
+} from "@/lib/scheduling-engine";
+import {
+  notifierAnnulationRDV,
+  notifierConfirmationRDV,
+} from "@/lib/notifications/notification-service";
+import { getRdvClientDetails } from "@/lib/rdv-client-details";
 
 export async function GET(
   _request: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
-  const rdv = await prisma.rendezVous.findUnique({
-    where: { tokenAnnulation: token },
-    include: {
-      client: true,
-      camion: true,
-      travee: true,
-      mecanicien: true,
-    },
-  });
+  const rdv = await getRdvClientDetails(token);
 
   if (!rdv) {
     return NextResponse.json({ error: "Rendez-vous introuvable" }, { status: 404 });
@@ -30,40 +31,60 @@ export async function PATCH(
 ) {
   try {
     const { token } = await context.params;
-    const rdv = await prisma.rendezVous.findUnique({
-      where: { tokenAnnulation: token },
-    });
+    const rawBody = await _request.text();
+    if (rawBody.trim()) {
+      let body: unknown;
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        return NextResponse.json({ error: "Données de modification invalides." }, { status: 400 });
+      }
 
-    if (!rdv) {
+      const schema = z.object({
+        dateDebut: z.string().datetime(),
+        dateFin: z.string().datetime(),
+        traveeId: z.string().min(1),
+        mecanicienId: z.string().min(1),
+        dureeMinutes: z.number().int().positive(),
+      });
+      const parsed = schema.safeParse(body);
+      if (!parsed.success) {
+        return NextResponse.json({ error: "Créneau invalide." }, { status: 400 });
+      }
+
+      const rdv = await replanifierRendezVous(token, {
+        ...parsed.data,
+        dateDebut: new Date(parsed.data.dateDebut),
+        dateFin: new Date(parsed.data.dateFin),
+      });
+      await notifierConfirmationRDV(rdv.id);
+      return NextResponse.json({ success: true, rdv });
+    }
+
+    const updated = await annulerRendezVous(token);
+    await notifierAnnulationRDV(updated.id);
+    return NextResponse.json({ success: true, rdv: await getRdvClientDetails(token) });
+  } catch (error) {
+    if (error instanceof Error && error.message === "RDV_INCONNU") {
       return NextResponse.json({ error: "Rendez-vous introuvable." }, { status: 404 });
     }
-
-    if (rdv.statut !== StatutRDV.CONFIRME) {
+    if (error instanceof Error && [
+      "MODIFICATION_NON_AUTORISEE",
+      "RESSOURCE_INDISPONIBLE",
+      "CRENEAU_INVALIDE",
+      "CONFLIT_REPLANIFICATION",
+    ].includes(error.message)) {
       return NextResponse.json(
-        { error: "Ce rendez-vous ne peut plus être annulé (statut actuel : " + rdv.statut + ")." },
-        { status: 400 }
+        { error: "La modification est impossible pour ce créneau. Vérifiez le délai et choisissez une autre disponibilité." },
+        { status: 409 }
       );
     }
-
-    // Règle : annulation possible jusqu'à la veille (24h avant)
-    const limiteAnnulation = new Date(rdv.dateDebut.getTime() - 24 * 60 * 60 * 1000);
-    if (new Date() > limiteAnnulation) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
       return NextResponse.json(
-        {
-          error:
-            "L'annulation en ligne n'est plus possible à moins de 24h du rendez-vous. Veuillez contacter l'atelier.",
-        },
-        { status: 400 }
+        { error: "Le rendez-vous vient d'être modifié. Rechargez la page et réessayez." },
+        { status: 409 }
       );
     }
-
-    const updated = await prisma.rendezVous.update({
-      where: { id: rdv.id },
-      data: { statut: StatutRDV.ANNULE },
-    });
-
-    return NextResponse.json({ success: true, rdv: updated });
-  } catch (error) {
     console.error("Erreur PATCH /api/rdv/[token]:", error);
     return NextResponse.json(
       { error: "Erreur serveur lors de l'annulation." },

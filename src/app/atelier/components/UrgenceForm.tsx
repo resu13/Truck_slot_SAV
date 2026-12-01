@@ -16,17 +16,46 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import type { AtelierMecanicien, AtelierTravee } from "../types";
 
+interface VehiculeTrouve {
+  camion: {
+    vin: string | null;
+    marque: string;
+    modele: string;
+    kilometrage: number;
+  };
+  client: {
+    raisonSociale: string;
+    ice: string | null;
+    gestionnaireNom: string;
+    gestionnaireEmail: string;
+    gestionnaireTel: string;
+    chauffeurNom: string | null;
+    chauffeurTel: string | null;
+  };
+}
+
 export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
   const [open, setOpen] = useState(false);
   const [travees, setTravees] = useState<AtelierTravee[]>([]);
   const [mecaniciens, setMecaniciens] = useState<AtelierMecanicien[]>([]);
+  const [ressourcesChargees, setRessourcesChargees] = useState(false);
+  const [rechercheImmat, setRechercheImmat] = useState(false);
+  const [vehiculeConnu, setVehiculeConnu] = useState(false);
   const [loading, setLoading] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
 
   const [immatriculation, setImmatriculation] = useState("");
-  const [marque, setMarque] = useState("Renault");
-  const [modele, setModele] = useState("T480");
+  const [vin, setVin] = useState("");
+  const [marque, setMarque] = useState("MAN");
+  const [modele, setModele] = useState("TGX");
   const [raisonSociale, setRaisonSociale] = useState("");
+  const [ice, setIce] = useState("");
+  const [gestionnaireNom, setGestionnaireNom] = useState("");
+  const [gestionnaireEmail, setGestionnaireEmail] = useState("");
+  const [gestionnaireTel, setGestionnaireTel] = useState("");
+  const [chauffeurNom, setChauffeurNom] = useState("");
+  const [chauffeurTel, setChauffeurTel] = useState("");
+  const [numeroBonCommande, setNumeroBonCommande] = useState("");
   const [kilometrage, setKilometrage] = useState("0");
   const [configurationArrivee, setConfigurationArrivee] = useState<"SOLO" | "ATTELE">("SOLO");
   const [descriptionPanne, setDescriptionPanne] = useState("");
@@ -34,22 +63,84 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
   const [mecanicienId, setMecanicienId] = useState("");
 
   useEffect(() => {
-    if (!open) return;
-    fetch("/api/atelier/travees-libres")
-      .then((r) => r.json())
-      .then((d) => {
-        const tr: AtelierTravee[] = d.traveesLibres ?? [];
-        const mec: AtelierMecanicien[] = d.mecaniciens ?? [];
-        setTravees(tr);
-        setMecaniciens(mec);
-        if (tr.length > 0) setTraveeId(tr[0].id);
-        if (mec.length > 0) setMecanicienId(mec[0].id);
-      })
-      .catch(() => {});
-  }, [open]);
+    if (!open || immatriculation.trim().length < 4) {
+      setVehiculeConnu(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setRechercheImmat(true);
+      setErreur(null);
+      try {
+        const res = await fetch(`/api/camion/${encodeURIComponent(immatriculation.trim())}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error("Recherche du véhicule impossible.");
+        const data = await res.json();
+        if (data.found && data.camion && data.client) {
+          const known: VehiculeTrouve = data;
+          setVehiculeConnu(true);
+          setVin(known.camion.vin ?? "");
+          setMarque(known.camion.marque);
+          setModele(known.camion.modele);
+          setKilometrage(String(known.camion.kilometrage));
+          setRaisonSociale(known.client.raisonSociale);
+          setIce(known.client.ice ?? "");
+          setGestionnaireNom(known.client.gestionnaireNom);
+          setGestionnaireEmail(known.client.gestionnaireEmail);
+          setGestionnaireTel(known.client.gestionnaireTel);
+          setChauffeurNom(known.client.chauffeurNom ?? "");
+          setChauffeurTel(known.client.chauffeurTel ?? "");
+        } else {
+          setVehiculeConnu(false);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setErreur(error instanceof Error ? error.message : "Recherche du véhicule impossible.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setRechercheImmat(false);
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, immatriculation]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    async function chargerRessources() {
+      setRessourcesChargees(false);
+      setErreur(null);
+      try {
+        const res = await fetch(
+          `/api/atelier/travees-libres?configurationArrivee=${configurationArrivee}`,
+          { signal: controller.signal }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Chargement des disponibilités impossible.");
+        const bays: AtelierTravee[] = data.traveesLibres ?? [];
+        const techs: AtelierMecanicien[] = data.mecaniciens ?? [];
+        setTravees(bays);
+        setMecaniciens(techs);
+        setTraveeId((current) => bays.some((bay) => bay.id === current) ? current : bays[0]?.id ?? "");
+        setMecanicienId((current) => techs.some((tech) => tech.id === current) ? current : "");
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setErreur(error instanceof Error ? error.message : "Chargement des disponibilités impossible.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setRessourcesChargees(true);
+      }
+    }
+    chargerRessources();
+    return () => controller.abort();
+  }, [open, configurationArrivee]);
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
     setLoading(true);
     setErreur(null);
     try {
@@ -58,27 +149,45 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           immatriculation,
+          vin,
           marque,
           modele,
-          raisonSociale: raisonSociale || "Client Urgence",
-          kilometrage: Number(kilometrage) || 0,
+          raisonSociale,
+          ice,
+          gestionnaireNom,
+          gestionnaireEmail,
+          gestionnaireTel,
+          chauffeurNom,
+          chauffeurTel,
+          numeroBonCommande,
+          kilometrage: Number(kilometrage),
           configurationArrivee,
           descriptionPanne,
           traveeId,
-          mecanicienId,
+          mecanicienId: mecanicienId || null,
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        setErreur(data.error ?? "Erreur lors de l'enregistrement.");
-      } else {
-        setOpen(false);
-        setImmatriculation("");
-        setDescriptionPanne("");
-        onCreated();
-      }
-    } catch {
-      setErreur("Erreur réseau.");
+      if (!res.ok) throw new Error(data.error ?? "Erreur lors de l'enregistrement.");
+      setOpen(false);
+      setImmatriculation("");
+      setVin("");
+      setMarque("MAN");
+      setModele("TGX");
+      setRaisonSociale("");
+      setIce("");
+      setGestionnaireNom("");
+      setGestionnaireEmail("");
+      setGestionnaireTel("");
+      setChauffeurNom("");
+      setChauffeurTel("");
+      setKilometrage("0");
+      setDescriptionPanne("");
+      setNumeroBonCommande("");
+      setVehiculeConnu(false);
+      onCreated();
+    } catch (error) {
+      setErreur(error instanceof Error ? error.message : "Erreur réseau.");
     } finally {
       setLoading(false);
     }
@@ -90,11 +199,14 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
         type="button"
         variant="orange"
         size="lg"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-6 right-6 z-40 rounded-full shadow-xl px-6"
+        onClick={() => {
+          setErreur(null);
+          setOpen(true);
+        }}
+        className="fixed bottom-6 right-6 z-40 rounded-full px-6 shadow-xl"
       >
         <Zap className="h-5 w-5" />
-        Urgence / Sans RDV
+        + Entrée Urgence / Sans RDV
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -106,101 +218,135 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
         </DialogHeader>
 
         <form onSubmit={handleSubmit}>
-          <DialogContent className="space-y-4">
-            <div className="grid sm:grid-cols-2 gap-3">
+          <DialogContent className="max-h-[70vh] space-y-4 overflow-y-auto">
+            <p className="text-sm text-slate-600">
+              Créneau immédiat de 120 minutes. La travée et le technicien sont revérifiés au moment de la création.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>Immatriculation *</Label>
+                <Label htmlFor="urgence-immat">Immatriculation *</Label>
                 <Input
+                  id="urgence-immat"
                   required
-                  placeholder="EX-999-ZZ"
-                  className="uppercase font-mono"
+                  minLength={4}
+                  placeholder="MAN-123-PL"
+                  className="font-mono uppercase"
                   value={immatriculation}
-                  onChange={(e) => setImmatriculation(e.target.value.toUpperCase())}
+                  onChange={(event) => {
+                    if (vehiculeConnu) {
+                      setVin("");
+                      setMarque("MAN");
+                      setModele("TGX");
+                      setKilometrage("0");
+                      setRaisonSociale("");
+                      setIce("");
+                      setGestionnaireNom("");
+                      setGestionnaireEmail("");
+                      setGestionnaireTel("");
+                      setChauffeurNom("");
+                      setChauffeurTel("");
+                    }
+                    setVehiculeConnu(false);
+                    setImmatriculation(event.target.value.toUpperCase());
+                  }}
                 />
+                {rechercheImmat && <p className="text-xs text-slate-500">Recherche du véhicule…</p>}
+                {vehiculeConnu && <p className="text-xs font-medium text-green-700">Véhicule et dossier client préremplis.</p>}
               </div>
               <div className="space-y-1.5">
-                <Label>Société (si nouveau)</Label>
-                <Input
-                  placeholder="Transports..."
-                  value={raisonSociale}
-                  onChange={(e) => setRaisonSociale(e.target.value)}
-                />
+                <Label htmlFor="urgence-vin">VIN</Label>
+                <Input id="urgence-vin" value={vin} disabled={vehiculeConnu} onChange={(event) => setVin(event.target.value.toUpperCase())} />
               </div>
               <div className="space-y-1.5">
-                <Label>Marque</Label>
-                <Input value={marque} onChange={(e) => setMarque(e.target.value)} />
+                <Label htmlFor="urgence-marque">Marque *</Label>
+                <Input id="urgence-marque" required value={marque} disabled={vehiculeConnu} onChange={(event) => setMarque(event.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label>Modèle</Label>
-                <Input value={modele} onChange={(e) => setModele(e.target.value)} />
+                <Label htmlFor="urgence-modele">Gamme / modèle *</Label>
+                <Input id="urgence-modele" required value={modele} disabled={vehiculeConnu} onChange={(event) => setModele(event.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label>Kilométrage</Label>
-                <Input
-                  type="number"
-                  value={kilometrage}
-                  onChange={(e) => setKilometrage(e.target.value)}
-                />
+                <Label htmlFor="urgence-km">Kilométrage</Label>
+                <Input id="urgence-km" type="number" min={0} required value={kilometrage} onChange={(event) => setKilometrage(event.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label>Configuration</Label>
-                <Select
-                  value={configurationArrivee}
-                  onChange={(e) =>
-                    setConfigurationArrivee(e.target.value as "SOLO" | "ATTELE")
-                  }
-                >
-                  <option value="SOLO">Tracteur seul (Solo)</option>
-                  <option value="ATTELE">Avec remorque (Attelé)</option>
+                <Label htmlFor="urgence-config">Configuration à l&apos;arrivée</Label>
+                <Select id="urgence-config" value={configurationArrivee} onChange={(event) => setConfigurationArrivee(event.target.value as "SOLO" | "ATTELE")}>
+                  <option value="SOLO">Tracteur seul · SOLO</option>
+                  <option value="ATTELE">Avec remorque · ATTELE</option>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Travée disponible *</Label>
-                <Select
-                  value={traveeId}
-                  onChange={(e) => setTraveeId(e.target.value)}
-                >
-                  {travees.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.nom} {t.accepteAttele ? "(Attelé OK)" : "(Solo)"}
+                <Label htmlFor="urgence-societe">Société *</Label>
+                <Input id="urgence-societe" required minLength={2} value={raisonSociale} disabled={vehiculeConnu} onChange={(event) => setRaisonSociale(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="urgence-ice">ICE</Label>
+                <Input id="urgence-ice" value={ice} disabled={vehiculeConnu} onChange={(event) => setIce(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="urgence-manager">Contact gestionnaire *</Label>
+                <Input id="urgence-manager" required value={gestionnaireNom} disabled={vehiculeConnu} onChange={(event) => setGestionnaireNom(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="urgence-email">E-mail gestionnaire *</Label>
+                <Input id="urgence-email" type="email" required value={gestionnaireEmail} disabled={vehiculeConnu} onChange={(event) => setGestionnaireEmail(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="urgence-tel">Téléphone gestionnaire *</Label>
+                <Input id="urgence-tel" type="tel" required minLength={6} value={gestionnaireTel} disabled={vehiculeConnu} onChange={(event) => setGestionnaireTel(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="urgence-chauffeur">Chauffeur</Label>
+                <Input id="urgence-chauffeur" value={chauffeurNom} onChange={(event) => setChauffeurNom(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="urgence-chauffeur-tel">Téléphone chauffeur</Label>
+                <Input id="urgence-chauffeur-tel" type="tel" value={chauffeurTel} onChange={(event) => setChauffeurTel(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="urgence-bc">N° bon de commande</Label>
+                <Input id="urgence-bc" value={numeroBonCommande} onChange={(event) => setNumeroBonCommande(event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="urgence-travee">Travée libre *</Label>
+                <Select id="urgence-travee" required value={traveeId} disabled={!ressourcesChargees || travees.length === 0} onChange={(event) => setTraveeId(event.target.value)}>
+                  <option value="">Choisir une travée</option>
+                  {travees.map((travee) => (
+                    <option key={travee.id} value={travee.id}>
+                      {travee.nom}{travee.accepteAttele ? " · ensemble attelé accepté" : " · SOLO"}
                     </option>
                   ))}
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Mécanicien assigné *</Label>
-                <Select
-                  value={mecanicienId}
-                  onChange={(e) => setMecanicienId(e.target.value)}
-                >
-                  {mecaniciens.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.nom} ({m.specialite})
+                <Label htmlFor="urgence-technicien">Technicien (optionnel)</Label>
+                <Select id="urgence-technicien" value={mecanicienId} disabled={!ressourcesChargees} onChange={(event) => setMecanicienId(event.target.value)}>
+                  <option value="">À affecter</option>
+                  {mecaniciens.map((technicien) => (
+                    <option key={technicien.id} value={technicien.id}>
+                      {technicien.nom} · {technicien.specialite.replaceAll("_", " ")}
                     </option>
                   ))}
                 </Select>
               </div>
             </div>
-
+            {ressourcesChargees && travees.length === 0 && (
+              <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                Aucune travée compatible n&apos;est libre pour les 120 prochaines minutes.
+              </p>
+            )}
             <div className="space-y-1.5">
-              <Label>Description de la panne urgente *</Label>
-              <Textarea
-                required
-                placeholder="Ex : Flexible hydraulique éclaté, camion remorqué..."
-                value={descriptionPanne}
-                onChange={(e) => setDescriptionPanne(e.target.value)}
-              />
+              <Label htmlFor="urgence-description">Description de l&apos;immobilisation *</Label>
+              <Textarea id="urgence-description" required minLength={3} value={descriptionPanne} onChange={(event) => setDescriptionPanne(event.target.value)} placeholder="Décrivez la panne et le contexte d’immobilisation…" />
             </div>
-
-            {erreur && <p className="text-sm text-red-600">{erreur}</p>}
+            {erreur && <p role="alert" className="text-sm text-red-600">{erreur}</p>}
           </DialogContent>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              Annuler
-            </Button>
-            <Button type="submit" variant="orange" disabled={loading}>
-              {loading ? "Création..." : "Ouvrir l'intervention immédiate"}
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Fermer</Button>
+            <Button type="submit" variant="orange" disabled={loading || rechercheImmat || !ressourcesChargees || !traveeId}>
+              {loading ? "Création..." : "Placer immédiatement à l’atelier"}
             </Button>
           </DialogFooter>
         </form>

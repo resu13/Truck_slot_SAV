@@ -57,7 +57,7 @@ export function StepConfirmation({ rdv }: { rdv: RdvConfirme }) {
           Rendez-vous confirmé !
         </CardTitle>
         <p className="text-sm text-slate-600">
-          Une confirmation vient d&apos;être envoyée par SMS et e-mail.
+          Votre confirmation est enregistrée. Les notifications suivent la configuration de l&apos;atelier.
         </p>
       </CardHeader>
 
@@ -83,6 +83,14 @@ export function StepConfirmation({ rdv }: { rdv: RdvConfirme }) {
 
         <div className="grid sm:grid-cols-2 gap-4 text-sm">
           <div className="p-3 rounded-lg bg-slate-50">
+            <div className="text-xs text-slate-500">Société &amp; chauffeur</div>
+            <div className="font-semibold text-slate-900">{rdv.client.raisonSociale}</div>
+            <div className="text-slate-600">
+              {rdv.client.chauffeurNom || "Chauffeur non renseigné"}
+              {rdv.client.chauffeurTel ? ` · ${rdv.client.chauffeurTel}` : ""}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg bg-slate-50">
             <div className="text-xs text-slate-500">Véhicule</div>
             <div className="font-semibold text-slate-900">
               {rdv.camion.immatriculation} — {rdv.camion.marque} {rdv.camion.modele}
@@ -106,8 +114,13 @@ export function StepConfirmation({ rdv }: { rdv: RdvConfirme }) {
           <div className="p-3 rounded-lg bg-slate-50">
             <div className="text-xs text-slate-500">Intervention</div>
             <div className="font-semibold text-slate-900">
-              {TYPES_INTERVENTION_LABELS[rdv.typeIntervention] ?? rdv.typeIntervention} ({rdv.dureeMinutes} min)
+              {TYPES_INTERVENTION_LABELS[rdv.typeIntervention] ?? rdv.typeIntervention} ({rdv.dureeMinutes} min) · {rdv.configurationArrivee === "ATTELE" ? "Avec remorque" : "Tracteur seul"}
             </div>
+          </div>
+          <div className="p-3 rounded-lg bg-slate-50">
+            <div className="text-xs text-slate-500">Kilométrage &amp; demande</div>
+            <div className="font-semibold text-slate-900">{rdv.camion.kilometrage.toLocaleString("fr-FR")} km</div>
+            <div className="text-slate-600">{rdv.descriptionPanne}</div>
           </div>
           <div className="p-3 rounded-lg bg-slate-50">
             <div className="text-xs text-slate-500">Travée &amp; Mécanicien</div>

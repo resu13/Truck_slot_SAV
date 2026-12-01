@@ -3,12 +3,14 @@ export type StepVehiculeData = {
   clientId?: string;
   camionId?: string;
   immatriculation: string;
+  vin: string;
   marque: string;
   modele: string;
   kilometrage: number;
   longueurType: "SOLO" | "ATTELE";
   raisonSociale: string;
-  typeContrat: "GARANTIE" | "CONTRAT_ENTRETIEN" | "HORS_GARANTIE";
+  ice: string;
+  typeContrat: "GARANTIE_CONSTRUCTEUR" | "CONTRAT_SERVICECARE" | "HORS_GARANTIE";
   gestionnaireNom: string;
   gestionnaireEmail: string;
   gestionnaireTel: string;
@@ -43,7 +45,18 @@ export type RdvConfirme = {
   dureeMinutes: number;
   typeIntervention: string;
   configurationArrivee: string;
-  camion: { immatriculation: string; marque: string; modele: string };
+  descriptionPanne: string;
+  client: {
+    raisonSociale: string;
+    chauffeurNom: string | null;
+    chauffeurTel: string | null;
+  };
+  camion: {
+    immatriculation: string;
+    marque: string;
+    modele: string;
+    kilometrage: number;
+  };
   travee: { nom: string } | null;
   mecanicien: { nom: string } | null;
 };

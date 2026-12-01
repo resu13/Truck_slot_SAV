@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getNotificationsMode } from "./mode";
 
 export async function sendSMS(
   to: string,
@@ -9,11 +10,16 @@ export async function sendSMS(
   let statut = "ENVOYE";
 
   try {
-    const sid = process.env.TWILIO_ACCOUNT_SID;
-    const token = process.env.TWILIO_AUTH_TOKEN;
-    const from = process.env.TWILIO_PHONE_NUMBER;
+    if (getNotificationsMode() === "mock") {
+      console.log(`📱 [${canal} SIMULÉ]`, { to, message });
+    } else {
+      const sid = process.env.TWILIO_ACCOUNT_SID;
+      const token = process.env.TWILIO_AUTH_TOKEN;
+      const from = process.env.TWILIO_PHONE_NUMBER;
 
-    if (sid && token && from && sid !== "ACxxxx") {
+      if (!sid || !token || !from || sid === "ACxxxx") {
+        throw new Error("Les identifiants Twilio sont requis lorsque NOTIFICATIONS_MODE=live.");
+      }
       const auth = Buffer.from(`${sid}:${token}`).toString("base64");
       const toFormatted = canal === "WHATSAPP" ? `whatsapp:${to}` : to;
       const fromFormatted = canal === "WHATSAPP" ? `whatsapp:${from}` : from;
@@ -39,8 +45,6 @@ export async function sendSMS(
       if (!res.ok) {
         throw new Error(`Twilio HTTP ${res.status}`);
       }
-    } else {
-      console.log(`📱 [${canal} SIMULÉ]`, { to, message });
     }
   } catch (error) {
     console.error(`Erreur envoi ${canal}:`, error);

@@ -1,8 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { connection, NextRequest, NextResponse } from "next/server";
 import { getAvailableSlots } from "@/lib/scheduling-engine";
 import { ConfigurationArrivee, TypeIntervention } from "@prisma/client";
 
 export async function GET(request: NextRequest) {
+  await connection();
+
   try {
     const { searchParams } = new URL(request.url);
     const dateStr = searchParams.get("date");
@@ -31,8 +33,16 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return NextResponse.json({ error: "Date invalide." }, { status: 400 });
+    }
     const date = new Date(`${dateStr}T00:00:00`);
-    if (Number.isNaN(date.getTime())) {
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.getFullYear() !== Number(dateStr.slice(0, 4)) ||
+      date.getMonth() + 1 !== Number(dateStr.slice(5, 7)) ||
+      date.getDate() !== Number(dateStr.slice(8, 10))
+    ) {
       return NextResponse.json({ error: "Date invalide." }, { status: 400 });
     }
 

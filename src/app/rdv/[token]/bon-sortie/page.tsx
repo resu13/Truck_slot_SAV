@@ -1,12 +1,25 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { genererBonSortieHTML } from "@/lib/pdf/bon-sortie";
 import { PrintButton } from "./PrintButton";
 import { Button } from "@/components/ui/button";
 
-export default async function BonSortiePage({
+export default function BonSortiePage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  return (
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Chargement du bon de sortie...</div>}>
+      <BonSortieContent params={params} />
+    </Suspense>
+  );
+}
+
+async function BonSortieContent({
   params,
 }: {
   params: Promise<{ token: string }>;

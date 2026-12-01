@@ -5,6 +5,7 @@ import {
   DELAI_MIN_RESERVATION_HEURES,
 } from "./constants";
 import {
+  Prisma,
   TypeIntervention,
   ConfigurationArrivee,
   StatutRDV,
@@ -24,6 +25,7 @@ export interface GetAvailableSlotsParams {
   date: Date;
   typeIntervention: TypeIntervention;
   configurationArrivee: ConfigurationArrivee;
+  excludeRendezVousId?: string;
 }
 
 function getHorairesJour(date: Date): { debut: number; fin: number } | null {
@@ -72,7 +74,7 @@ function genererCreneauxJournee(
 export async function getAvailableSlots(
   params: GetAvailableSlotsParams
 ): Promise<CreneauDisponible[]> {
-  const { date, typeIntervention, configurationArrivee } = params;
+  const { date, typeIntervention, configurationArrivee, excludeRendezVousId } = params;
   const dureeMinutes = DUREES_INTERVENTION[typeIntervention];
   const creneaux = genererCreneauxJournee(date, dureeMinutes);
 
@@ -89,7 +91,7 @@ export async function getAvailableSlots(
   if (travees.length === 0) return [];
 
   const mecaniciens = await prisma.mecanicien.findMany({
-    where: { estDisponible: true },
+    where: { estActif: true, estDisponible: true },
     orderBy: { nom: "asc" },
   });
 
@@ -100,13 +102,23 @@ export async function getAvailableSlots(
   const finJournee = new Date(date);
   finJournee.setHours(23, 59, 59, 999);
 
-  const rdvsExistants = await prisma.rendezVous.findMany({
-    where: {
-      dateDebut: { lt: finJournee },
-      dateFin: { gt: debutJournee },
-      statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-    },
-  });
+  const [rdvsExistants, indisponibilites] = await Promise.all([
+    prisma.rendezVous.findMany({
+      where: {
+        ...(excludeRendezVousId ? { id: { not: excludeRendezVousId } } : {}),
+        dateDebut: { lt: finJournee },
+        dateFin: { gt: debutJournee },
+        statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
+      },
+    }),
+    prisma.indisponibiliteMecanicien.findMany({
+      where: {
+        dateDebut: { lt: finJournee },
+        dateFin: { gt: debutJournee },
+      },
+      select: { mecanicienId: true, dateDebut: true, dateFin: true },
+    }),
+  ]);
 
   const creneauxDisponibles: CreneauDisponible[] = [];
 
@@ -126,13 +138,15 @@ export async function getAvailableSlots(
     // Prioriser le mécanicien dont la spécialité correspond au type d'intervention
     const mecaniciensTries = [...mecaniciens].sort((a, b) => {
       const scoreA =
-        (typeIntervention === "DIAGNOSTIC" && a.specialite === "DIAGNOSTIC") ||
-        (typeIntervention !== "DIAGNOSTIC" && a.specialite === "MECANIQUE")
+        (typeIntervention === "DIAGNOSTIC" && a.specialite === "DIAGNOSTIC_MAN_CATS") ||
+        (typeIntervention !== "DIAGNOSTIC" && a.specialite === "MECANIQUE_LOURDE") ||
+        a.specialite === "POLYVALENT"
           ? 0
           : 1;
       const scoreB =
-        (typeIntervention === "DIAGNOSTIC" && b.specialite === "DIAGNOSTIC") ||
-        (typeIntervention !== "DIAGNOSTIC" && b.specialite === "MECANIQUE")
+        (typeIntervention === "DIAGNOSTIC" && b.specialite === "DIAGNOSTIC_MAN_CATS") ||
+        (typeIntervention !== "DIAGNOSTIC" && b.specialite === "MECANIQUE_LOURDE") ||
+        b.specialite === "POLYVALENT"
           ? 0
           : 1;
       return scoreA - scoreB;
@@ -145,7 +159,13 @@ export async function getAvailableSlots(
           rdv.dateDebut < creneau.fin &&
           rdv.dateFin > creneau.debut
       );
-      return !conflit;
+      const indisponible = indisponibilites.some(
+        (absence) =>
+          absence.mecanicienId === mec.id &&
+          absence.dateDebut < creneau.fin &&
+          absence.dateFin > creneau.debut
+      );
+      return !conflit && !indisponible;
     });
 
     if (!mecanicienLibre) continue;
@@ -178,63 +198,209 @@ export interface ReserverCreneauParams {
   dureeMinutes: number;
 }
 
+function validerCreneau(params: ReserverCreneauParams): void {
+  const dureeAttendue = DUREES_INTERVENTION[params.typeIntervention];
+  const debut = params.dateDebut;
+  const fin = params.dateFin;
+  const horaires = getHorairesJour(debut);
+  const debutMinutes = debut.getHours() * 60 + debut.getMinutes();
+  const finMinutes = fin.getHours() * 60 + fin.getMinutes();
+
+  if (
+    Number.isNaN(debut.getTime()) ||
+    Number.isNaN(fin.getTime()) ||
+    !horaires ||
+    params.dureeMinutes !== dureeAttendue ||
+    fin.getTime() - debut.getTime() !== dureeAttendue * 60_000 ||
+    debut < new Date(Date.now() + DELAI_MIN_RESERVATION_HEURES * 60 * 60 * 1000) ||
+    debutMinutes % 30 !== 0 ||
+    debut.getSeconds() !== 0 ||
+    debut.getMilliseconds() !== 0 ||
+    debutMinutes < horaires.debut * 60 ||
+    finMinutes > horaires.fin * 60 ||
+    debut.toDateString() !== fin.toDateString()
+  ) {
+    throw new Error("CRENEAU_INVALIDE");
+  }
+}
+
+export async function reserverCreneauDansTransaction(
+  tx: Prisma.TransactionClient,
+  params: ReserverCreneauParams
+) {
+  validerCreneau(params);
+
+  const [travee, mecanicien] = await Promise.all([
+    tx.travee.findFirst({
+      where: {
+        id: params.traveeId,
+        estActive: true,
+        ...(params.configurationArrivee === "ATTELE" ? { accepteAttele: true } : {}),
+      },
+    }),
+    tx.mecanicien.findFirst({
+      where: { id: params.mecanicienId, estActif: true, estDisponible: true },
+    }),
+  ]);
+  if (!travee || !mecanicien) throw new Error("RESSOURCE_INDISPONIBLE");
+
+  const conflitTravee = await tx.rendezVous.findFirst({
+    where: {
+      traveeId: params.traveeId,
+      statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
+      dateDebut: { lt: params.dateFin },
+      dateFin: { gt: params.dateDebut },
+    },
+  });
+  if (conflitTravee) throw new Error("CONFLIT_TRAVEE");
+
+  const conflitMecanicien = await tx.rendezVous.findFirst({
+    where: {
+      mecanicienId: params.mecanicienId,
+      statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
+      dateDebut: { lt: params.dateFin },
+      dateFin: { gt: params.dateDebut },
+    },
+  });
+  if (conflitMecanicien) throw new Error("CONFLIT_MECANICIEN");
+
+  const indisponibilite = await tx.indisponibiliteMecanicien.findFirst({
+    where: {
+      mecanicienId: params.mecanicienId,
+      dateDebut: { lt: params.dateFin },
+      dateFin: { gt: params.dateDebut },
+    },
+  });
+  if (indisponibilite) throw new Error("CONFLIT_MECANICIEN");
+
+  const numeroTicket = `MAN-${new Date().getFullYear()}-${String((await tx.rendezVous.count()) + 1).padStart(4, "0")}`;
+  return tx.rendezVous.create({
+    data: {
+      numeroTicket,
+      clientId: params.clientId,
+      camionId: params.camionId,
+      traveeId: params.traveeId,
+      mecanicienId: params.mecanicienId,
+      typeIntervention: params.typeIntervention,
+      configurationArrivee: params.configurationArrivee,
+      descriptionPanne: params.descriptionPanne,
+      photoUrl: params.photoUrl ?? null,
+      dateDebut: params.dateDebut,
+      dateFin: params.dateFin,
+      dureeMinutes: params.dureeMinutes,
+      statut: StatutRDV.CONFIRME,
+    },
+    include: {
+      client: true,
+      camion: true,
+      travee: true,
+      mecanicien: true,
+    },
+  });
+}
+
 /**
  * Réserve un créneau de manière atomique pour empêcher tout doublon simultané.
  */
 export async function reserverCreneau(params: ReserverCreneauParams) {
-  return await prisma.$transaction(async (tx) => {
-    const conflitTravee = await tx.rendezVous.findFirst({
-      where: {
-        traveeId: params.traveeId,
-        statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-        dateDebut: { lt: params.dateFin },
-        dateFin: { gt: params.dateDebut },
-      },
-    });
+  return prisma.$transaction(
+    (tx) => reserverCreneauDansTransaction(tx, params),
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+  );
+}
 
-    if (conflitTravee) {
-      throw new Error("CONFLIT_TRAVEE");
+export async function replanifierRendezVous(
+  token: string,
+  creneau: Pick<CreneauDisponible, "dateDebut" | "dateFin" | "traveeId" | "mecanicienId" | "dureeMinutes">
+) {
+  return prisma.$transaction(async (tx) => {
+    const rdv = await tx.rendezVous.findUnique({
+      where: { tokenAnnulation: token },
+    });
+    if (!rdv) throw new Error("RDV_INCONNU");
+    if (
+      rdv.statut !== StatutRDV.CONFIRME ||
+      Date.now() >= rdv.dateDebut.getTime()
+    ) {
+      throw new Error("MODIFICATION_NON_AUTORISEE");
     }
 
-    const conflitMecanicien = await tx.rendezVous.findFirst({
+    const params: ReserverCreneauParams = {
+      clientId: rdv.clientId,
+      camionId: rdv.camionId,
+      traveeId: creneau.traveeId,
+      mecanicienId: creneau.mecanicienId,
+      typeIntervention: rdv.typeIntervention,
+      configurationArrivee: rdv.configurationArrivee,
+      descriptionPanne: rdv.descriptionPanne,
+      photoUrl: rdv.photoUrl,
+      dateDebut: creneau.dateDebut,
+      dateFin: creneau.dateFin,
+      dureeMinutes: creneau.dureeMinutes,
+    };
+    validerCreneau(params);
+
+    const [travee, mecanicien] = await Promise.all([
+      tx.travee.findFirst({
+        where: {
+          id: params.traveeId,
+          estActive: true,
+          ...(params.configurationArrivee === "ATTELE" ? { accepteAttele: true } : {}),
+        },
+      }),
+      tx.mecanicien.findFirst({
+        where: { id: params.mecanicienId, estActif: true, estDisponible: true },
+      }),
+    ]);
+    if (!travee || !mecanicien) throw new Error("RESSOURCE_INDISPONIBLE");
+
+    const indisponibilite = await tx.indisponibiliteMecanicien.findFirst({
       where: {
         mecanicienId: params.mecanicienId,
-        statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
         dateDebut: { lt: params.dateFin },
         dateFin: { gt: params.dateDebut },
       },
     });
+    if (indisponibilite) throw new Error("RESSOURCE_INDISPONIBLE");
 
-    if (conflitMecanicien) {
-      throw new Error("CONFLIT_MECANICIEN");
-    }
+    const conflict = await tx.rendezVous.findFirst({
+      where: {
+        id: { not: rdv.id },
+        statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
+        dateDebut: { lt: params.dateFin },
+        dateFin: { gt: params.dateDebut },
+        OR: [{ traveeId: params.traveeId }, { mecanicienId: params.mecanicienId }],
+      },
+    });
+    if (conflict) throw new Error("CONFLIT_REPLANIFICATION");
 
-    const annee = new Date().getFullYear();
-    const count = await tx.rendezVous.count();
-    const numeroTicket = `TS-${annee}-${String(count + 1).padStart(4, "0")}`;
-
-    return await tx.rendezVous.create({
+    return tx.rendezVous.update({
+      where: { id: rdv.id },
       data: {
-        numeroTicket,
-        clientId: params.clientId,
-        camionId: params.camionId,
         traveeId: params.traveeId,
         mecanicienId: params.mecanicienId,
-        typeIntervention: params.typeIntervention,
-        configurationArrivee: params.configurationArrivee,
-        descriptionPanne: params.descriptionPanne,
-        photoUrl: params.photoUrl ?? null,
         dateDebut: params.dateDebut,
         dateFin: params.dateFin,
-        dureeMinutes: params.dureeMinutes,
-        statut: StatutRDV.CONFIRME,
       },
-      include: {
-        client: true,
-        camion: true,
-        travee: true,
-        mecanicien: true,
-      },
+      include: { client: true, camion: true, travee: true, mecanicien: true },
     });
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+}
+
+export async function annulerRendezVous(token: string) {
+  return prisma.$transaction(async (tx) => {
+    const rdv = await tx.rendezVous.findUnique({
+      where: { tokenAnnulation: token },
+    });
+    if (!rdv) throw new Error("RDV_INCONNU");
+    if (rdv.statut !== StatutRDV.CONFIRME || Date.now() >= rdv.dateDebut.getTime()) {
+      throw new Error("MODIFICATION_NON_AUTORISEE");
+    }
+
+    return tx.rendezVous.update({
+      where: { id: rdv.id },
+      data: { statut: StatutRDV.ANNULE },
+      include: { client: true, camion: true, travee: true, mecanicien: true },
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }

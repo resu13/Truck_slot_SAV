@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getNotificationsMode } from "./mode";
 
 export async function sendEmail(
   to: string,
@@ -9,7 +10,10 @@ export async function sendEmail(
   let statut = "ENVOYE";
 
   try {
-    if (process.env.RESEND_API_KEY && process.env.RESEND_API_KEY !== "re_xxxx") {
+    if (getNotificationsMode() === "live") {
+      if (!process.env.RESEND_API_KEY || process.env.RESEND_API_KEY === "re_xxxx") {
+        throw new Error("RESEND_API_KEY est requis lorsque NOTIFICATIONS_MODE=live.");
+      }
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
