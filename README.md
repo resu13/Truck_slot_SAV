@@ -40,13 +40,28 @@ The settings page displays `ATELIER_NOM`, `ATELIER_ADRESSE`, standard opening ho
 
 The protected workshop area is available at `/atelier/login` and `/atelier/planning`. Only active `CHEF_ATELIER` and `RECEPTIONNAIRE` accounts can sign in; receptionnaires are redirected away from `/atelier/parametres`. Client booking and tracking routes remain public and do not require an account. Mechanicians are capacity resources only and never receive login accounts.
 
+## Déploiement Render avec Neon
+
+Le Blueprint [`render.yaml`](./render.yaml) configure l'application Next.js à Francfort, un contrôle de santé sur `/api/health` et un cron quotidien à 07:00 UTC pour les rappels J-1. Le service web utilise le plan gratuit; le service cron est facturé séparément (minimum 1 $/mois). Le plan gratuit n'ayant pas de commande pré-déploiement, les migrations Prisma s'exécutent pendant le build. Le Blueprint définit `TZ` sur `Africa/Casablanca` pour aligner les horaires métier sur l'atelier.
+
+Avant le premier déploiement, renseignez dans Render les variables demandées par le groupe `truckslot-shared-runtime` :
+
+- `DATABASE_URL` : URL Neon avec pooling (`-pooler`) pour l'application.
+- `DIRECT_URL` : URL Neon directe, sans `-pooler`, utilisée par `prisma migrate deploy`.
+- `NEXT_PUBLIC_APP_URL` : URL publique HTTPS du service Render.
+- `RESEND_API_KEY` et les identifiants Twilio : seulement si les notifications sont activées en mode `live`.
+
+Le Blueprint génère `AUTH_SECRET` et `CRON_SECRET`; ce dernier est partagé entre le service web et le cron. Les notifications restent en mode `mock` jusqu'à ce que le mode `live` et les identifiants de fournisseurs soient configurés. `EMAIL_FROM` doit utiliser un domaine vérifié avant l'envoi réel.
+
+Choisissez le projet et la branche Neon avant le premier build : `render.yaml` ne provisionne pas de base Neon. Ne lancez pas `npx prisma migrate deploy` avant d'avoir confirmé la cible; ce script applique les migrations en attente sans réinitialiser la base.
+
 ## Workshop history and satisfaction
 
 `/atelier/historique` provides server-filtered appointment history and a UTF-8-BOM, semicolon-delimited CSV export. `/atelier/enquetes` and its export endpoint are restricted to active `CHEF_ATELIER` accounts. Customers can submit one satisfaction survey from the secure appointment-tracking link after the appointment reaches `PRET_RETRAIT` or `CLOTURE`. Deploy the `EnqueteSatisfaction` model with `npx prisma migrate deploy`, then regenerate Prisma Client with `npx prisma generate`.
 
 Set `AUTH_SECRET` to a cryptographically random value of at least 32 bytes in the server environment (for example, generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). The session cookie is HTTP-only, signed, and expires after eight hours. Apply the account table with `npx prisma migrate deploy`.
 
-In development, `npx prisma db seed` provisions demo users and workshop data (and resets the sample workshop data). On first creation, the seed generates random passwords and prints each email/password pair once. To set credentials explicitly, provide `ATELIER_CHEF_EMAIL`, `ATELIER_CHEF_PASSWORD`, `ATELIER_RECEPTIONNAIRE_EMAIL`, and `ATELIER_RECEPTIONNAIRE_PASSWORD`; configured passwords are hashed with bcrypt before storage. Existing demo users are not rotated unless a password environment variable is provided. The demo seed refuses to run in production.
+In development, `npx prisma db seed` creates only the explicitly configured atelier accounts. Set `ATELIER_CHEF_EMAIL` and `ATELIER_CHEF_PASSWORD`, and/or `ATELIER_RECEPTIONNAIRE_EMAIL` and `ATELIER_RECEPTIONNAIRE_PASSWORD`; optional `ATELIER_CHEF_NAME` and `ATELIER_RECEPTIONNAIRE_NAME` customize their names. Passwords are hashed with bcrypt and are never printed. Existing accounts are left unchanged, and the seed does not delete or create workshop, customer, truck, appointment, or notification records. It refuses to run in production. This does not change `NOTIFICATIONS_MODE="mock"` for local notification testing.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

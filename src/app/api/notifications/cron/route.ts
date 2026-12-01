@@ -4,10 +4,13 @@ import { StatutRDV } from "@prisma/client";
 import { notifierRappelJMoinsUn } from "@/lib/notifications/notification-service";
 
 export async function GET(request: NextRequest) {
-  const authHeader = request.headers.get("authorization");
-  const expected = `Bearer ${process.env.CRON_SECRET ?? "change-me-in-production"}`;
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) {
+    return NextResponse.json({ error: "CRON_SECRET non configuré" }, { status: 503 });
+  }
 
-  if (authHeader !== expected) {
+  const authHeader = request.headers.get("authorization");
+  if (authHeader !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
   }
 

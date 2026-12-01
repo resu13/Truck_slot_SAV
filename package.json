@@ -6,6 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "notifications:cron": "node scripts/run-notification-cron.mjs",
     "seed": "tsx prisma/seed.ts"
   },
   "prisma": {
