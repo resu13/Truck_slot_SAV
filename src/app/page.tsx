@@ -106,7 +106,7 @@ export default function HomePage() {
               </div>
               <h3 className="font-bold text-slate-900">Notifications automatiques</h3>
               <p className="text-sm text-slate-600">
-                Confirmation immédiate, rappel J-1, alerte SMS/WhatsApp dès que le camion est prêt et bon de sortie imprimable.
+                Confirmation immédiate, rappel J-1, alerte SMS/WhatsApp ou par email dès que le camion est prêt et bon de sortie imprimable.
               </p>
             </CardContent>
           </Card>

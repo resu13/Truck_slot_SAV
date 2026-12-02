@@ -231,7 +231,7 @@ export function StepVehicule({ initialData, onNext }: Props) {
                 <div className="space-y-1.5">
                   <Label>Marque *</Label>
                   <Input
-                    placeholder="Renault, Volvo, Scania..."
+                    placeholder="MAN"
                     value={form.marque}
                     onChange={(e) => setForm({ ...form, marque: e.target.value })}
                   />
