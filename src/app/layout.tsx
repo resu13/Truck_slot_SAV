@@ -16,6 +16,9 @@ export const metadata: Metadata = {
   title: "TruckSlot SAV | Prise de Rendez-vous & Planning Atelier Poids Lourds",
   description:
     "Système de prise de rendez-vous en ligne et gestion de planning pour atelier SAV camions.",
+  icons: {
+    icon: "/man-logo.webp",
+  },
 };
 
 export default function RootLayout({
