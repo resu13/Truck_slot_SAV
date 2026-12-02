@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
+import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
 
 export type SettingsActionResult = { ok: true; message: string } | { ok: false; error: string };
 
@@ -57,8 +58,8 @@ function revalidateSettings(): void {
 async function requireChefAtelier(): Promise<SettingsActionResult | null> {
   const user = await getCurrentAtelierUser();
   if (!user) return { ok: false, error: "Votre session a expiré. Reconnectez-vous." };
-  if (user.role !== "CHEF_ATELIER") {
-    return { ok: false, error: "Cette action est réservée au Chef d'atelier." };
+  if (!hasAtelierManagementAccess(user.role)) {
+    return { ok: false, error: "Cette action est réservée aux responsables atelier." };
   }
   return null;
 }

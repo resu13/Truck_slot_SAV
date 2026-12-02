@@ -13,6 +13,11 @@ import { UrgenceForm } from "./components/UrgenceForm";
 import type { AtelierMecanicien, AtelierRdv, AtelierTravee } from "./types";
 import { LogoutButton } from "./LogoutButton";
 import { CompanyLogo } from "@/components/CompanyHeaderInfo";
+import {
+  ATELIER_ROLE_LABELS,
+  hasAtelierManagementAccess,
+  type AtelierRole,
+} from "@/lib/auth/atelier-role";
 
 type FiltreStatut = "TOUS" | "CONFIRME" | "ARRIVE" | "EN_COURS" | "PRET_RETRAIT" | "CLOTURE" | "ANNULE";
 type FiltreContrat = "TOUS" | "GARANTIE_CONSTRUCTEUR" | "CONTRAT_SERVICECARE" | "HORS_GARANTIE";
@@ -29,7 +34,7 @@ export default function AtelierDashboardPage({
   userRole,
 }: {
   userName: string;
-  userRole: "CHEF_ATELIER" | "RECEPTIONNAIRE";
+  userRole: AtelierRole;
 }) {
   const [date, setDate] = useState("");
   const [today, setToday] = useState("");
@@ -97,7 +102,7 @@ export default function AtelierDashboardPage({
               <span>TruckSlot · Planning Atelier MAN</span>
             </Link>
             <span className="hidden rounded bg-white/15 px-2 py-0.5 text-xs text-slate-200 sm:inline-block">
-              {userName} · {userRole === "CHEF_ATELIER" ? "Chef d'atelier" : "Réceptionnaire"}
+              {userName} · {ATELIER_ROLE_LABELS[userRole]}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -130,7 +135,7 @@ export default function AtelierDashboardPage({
                 Historique
               </Button>
             </Link>
-            {userRole === "CHEF_ATELIER" && (
+            {hasAtelierManagementAccess(userRole) && (
               <>
                 <Link href="/atelier/enquetes">
                   <Button type="button" variant="secondary" size="sm">Enquêtes</Button>

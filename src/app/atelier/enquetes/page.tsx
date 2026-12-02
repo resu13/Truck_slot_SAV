@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
+import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
 import { prisma } from "@/lib/prisma";
 import {
   buildEnqueteExportUrl,
@@ -52,7 +53,7 @@ async function EnquetesContent({
 }) {
   const user = await getCurrentAtelierUser();
   if (!user) redirect("/atelier/login");
-  if (user.role !== "CHEF_ATELIER") redirect("/atelier/planning");
+  if (!hasAtelierManagementAccess(user.role)) redirect("/atelier/planning");
 
   const params = await searchParams;
   const parsed = parseEnqueteFilters(params);

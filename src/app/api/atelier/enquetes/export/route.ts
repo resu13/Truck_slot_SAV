@@ -6,6 +6,7 @@ import {
 } from "@/lib/atelier/enquetes";
 import { formatCsvCell, formatCsvDate } from "@/lib/atelier/historique";
 import { prisma } from "@/lib/prisma";
+import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
 
 const CSV_HEADERS = [
   "Ticket",
@@ -25,8 +26,8 @@ const CSV_HEADERS = [
 export async function GET(request: NextRequest) {
   const { user, response } = await getAtelierApiUser(request);
   if (response) return response;
-  if (user?.role !== "CHEF_ATELIER") {
-    return NextResponse.json({ error: "Accès réservé au Chef d'atelier." }, { status: 403 });
+  if (!user || !hasAtelierManagementAccess(user.role)) {
+    return NextResponse.json({ error: "Accès réservé aux responsables atelier." }, { status: 403 });
   }
 
   const parsedFilters = parseEnqueteFilters(request.nextUrl.searchParams);

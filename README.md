@@ -38,7 +38,7 @@ The settings page displays `ATELIER_NOM`, `ATELIER_ADRESSE`, standard opening ho
 
 ## Atelier accounts
 
-The protected workshop area is available at `/atelier/login` and `/atelier/planning`. Only active `CHEF_ATELIER` and `RECEPTIONNAIRE` accounts can sign in; receptionnaires are redirected away from `/atelier/parametres`. Client booking and tracking routes remain public and do not require an account. Mechanicians are capacity resources only and never receive login accounts.
+The protected workshop area is available at `/atelier/login` and `/atelier/planning`. Active `DIRECTEUR_SAV`, `CHEF_ATELIER`, and `RECEPTIONNAIRE` accounts can sign in. The director SAV and chef d'atelier roles can access workshop settings and satisfaction surveys; receptionnaires cannot. Client booking and tracking routes remain public and do not require an account. Mechanicians are capacity resources only and never receive login accounts.
 
 ## Déploiement Render avec Neon
 
@@ -57,11 +57,11 @@ Choisissez le projet et la branche Neon avant le premier build : `render.yaml` n
 
 ## Workshop history and satisfaction
 
-`/atelier/historique` provides server-filtered appointment history and a UTF-8-BOM, semicolon-delimited CSV export. `/atelier/enquetes` and its export endpoint are restricted to active `CHEF_ATELIER` accounts. Customers can submit one satisfaction survey from the secure appointment-tracking link after the appointment reaches `PRET_RETRAIT` or `CLOTURE`. Deploy the `EnqueteSatisfaction` model with `npx prisma migrate deploy`, then regenerate Prisma Client with `npx prisma generate`.
+`/atelier/historique` provides server-filtered appointment history and a UTF-8-BOM, semicolon-delimited CSV export. `/atelier/enquetes` and its export endpoint are restricted to active `DIRECTEUR_SAV` and `CHEF_ATELIER` accounts. Customers can submit one satisfaction survey from the secure appointment-tracking link after the appointment reaches `PRET_RETRAIT` or `CLOTURE`. Deploy the `EnqueteSatisfaction` model with `npx prisma migrate deploy`, then regenerate Prisma Client with `npx prisma generate`.
 
 Set `AUTH_SECRET` to a cryptographically random value of at least 32 bytes in the server environment (for example, generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). The session cookie is HTTP-only, signed, and expires after eight hours. Apply the account table with `npx prisma migrate deploy`.
 
-In development, `npx prisma db seed` creates only the explicitly configured atelier accounts. Set `ATELIER_CHEF_EMAIL` and `ATELIER_CHEF_PASSWORD`, and/or `ATELIER_RECEPTIONNAIRE_EMAIL` and `ATELIER_RECEPTIONNAIRE_PASSWORD`; optional `ATELIER_CHEF_NAME` and `ATELIER_RECEPTIONNAIRE_NAME` customize their names. Passwords are hashed with bcrypt and are never printed. Existing accounts are left unchanged, and the seed does not delete or create workshop, customer, truck, appointment, or notification records. It refuses to run in production. This does not change `NOTIFICATIONS_MODE="mock"` for local notification testing.
+In development, `npx prisma db seed` creates only the explicitly configured atelier accounts. Set `ATELIER_DIRECTEUR_SAV_EMAIL` and `ATELIER_DIRECTEUR_SAV_PASSWORD`, `ATELIER_CHEF_EMAIL` and `ATELIER_CHEF_PASSWORD`, and/or `ATELIER_RECEPTIONNAIRE_EMAIL` and `ATELIER_RECEPTIONNAIRE_PASSWORD`; optional `ATELIER_DIRECTEUR_SAV_NAME`, `ATELIER_CHEF_NAME`, and `ATELIER_RECEPTIONNAIRE_NAME` customize their names. Passwords are hashed with bcrypt and are never printed. Existing accounts are left unchanged, and the seed does not delete or create workshop, customer, truck, appointment, or notification records. It refuses to run in production. This does not change `NOTIFICATIONS_MODE="mock"` for local notification testing.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

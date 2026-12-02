@@ -49,6 +49,7 @@ enum StatutRDV {
 }
 
 enum RoleUtilisateurAtelier {
+  DIRECTEUR_SAV
   CHEF_ATELIER
   RECEPTIONNAIRE
 }

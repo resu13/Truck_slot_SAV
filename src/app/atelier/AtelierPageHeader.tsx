@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { CompanyLogo } from "@/components/CompanyHeaderInfo";
 import { Button } from "@/components/ui/button";
+import {
+  ATELIER_ROLE_LABELS,
+  hasAtelierManagementAccess,
+  type AtelierRole,
+} from "@/lib/auth/atelier-role";
 import { LogoutButton } from "./LogoutButton";
-
-type AtelierRole = "CHEF_ATELIER" | "RECEPTIONNAIRE";
 
 export function AtelierPageHeader({
   userName,
@@ -29,13 +32,15 @@ export function AtelierPageHeader({
         <nav aria-label="Navigation atelier" className="flex flex-wrap items-center gap-2">
           <Link href="/atelier/planning"><Button size="sm" variant="secondary">Planning</Button></Link>
           <Link href="/atelier/historique"><Button size="sm" variant="secondary">Historique</Button></Link>
-          {userRole === "CHEF_ATELIER" && (
+          {hasAtelierManagementAccess(userRole) && (
             <>
               <Link href="/atelier/enquetes"><Button size="sm" variant="secondary">Enquêtes</Button></Link>
               <Link href="/atelier/parametres"><Button size="sm" variant="secondary">Paramètres</Button></Link>
             </>
           )}
-          <span className="hidden text-xs text-slate-300 md:inline">{userName}</span>
+          <span className="hidden text-xs text-slate-300 md:inline">
+            {userName} · {ATELIER_ROLE_LABELS[userRole]}
+          </span>
           <LogoutButton />
         </nav>
       </div>

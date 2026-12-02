@@ -17,6 +17,12 @@ async function main(): Promise<void> {
 
   const accounts = [
     {
+      name: process.env.ATELIER_DIRECTEUR_SAV_NAME?.trim() || "Directeur SAV",
+      email: process.env.ATELIER_DIRECTEUR_SAV_EMAIL,
+      password: process.env.ATELIER_DIRECTEUR_SAV_PASSWORD,
+      role: RoleUtilisateurAtelier.DIRECTEUR_SAV,
+    },
+    {
       name: process.env.ATELIER_CHEF_NAME?.trim() || "Chef d'atelier",
       email: process.env.ATELIER_CHEF_EMAIL,
       password: process.env.ATELIER_CHEF_PASSWORD,

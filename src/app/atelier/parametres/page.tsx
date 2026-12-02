@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { Button } from "@/components/ui/button";
 import { SettingsPanel } from "./SettingsPanel";
 import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
+import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
 import { LogoutButton } from "../LogoutButton";
 import { CompanyLogo } from "@/components/CompanyHeaderInfo";
 
@@ -53,7 +54,7 @@ async function SettingsData() {
   await connection();
   const user = await getCurrentAtelierUser();
   if (!user) redirect("/atelier/login");
-  if (user.role !== "CHEF_ATELIER") redirect("/atelier/planning");
+  if (!hasAtelierManagementAccess(user.role)) redirect("/atelier/planning");
   const maintenant = new Date();
   const [travees, mecaniciens] = await Promise.all([
     prisma.travee.findMany({ orderBy: { nom: "asc" } }),

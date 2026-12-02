@@ -1,9 +1,10 @@
 import { SignJWT, jwtVerify } from "jose";
+import { isAtelierRole, type AtelierRole } from "./atelier-role";
+
+export type { AtelierRole } from "./atelier-role";
 
 export const ATELIER_SESSION_COOKIE = "truckslot_atelier_session";
 export const ATELIER_SESSION_DURATION_SECONDS = 60 * 60 * 8;
-
-export type AtelierRole = "CHEF_ATELIER" | "RECEPTIONNAIRE";
 
 export interface AtelierSession {
   userId: string;
@@ -37,10 +38,7 @@ export async function verifyAtelierToken(token: string): Promise<AtelierSession 
       issuer: "truckslot-atelier",
       audience: "truckslot-atelier-session",
     });
-    if (
-      typeof payload.sub !== "string" ||
-      (payload.role !== "CHEF_ATELIER" && payload.role !== "RECEPTIONNAIRE")
-    ) {
+    if (typeof payload.sub !== "string" || !isAtelierRole(payload.role)) {
       return null;
     }
     return { userId: payload.sub, role: payload.role };

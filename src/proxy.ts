@@ -4,6 +4,7 @@ import {
   verifyAtelierToken,
   type AtelierSession,
 } from "@/lib/auth/atelier-token";
+import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -43,10 +44,10 @@ export async function proxy(request: NextRequest) {
     pathname === "/atelier/enquetes" ||
     pathname.startsWith("/atelier/enquetes/") ||
     pathname.startsWith("/api/atelier/enquetes/");
-  if ((isSettingsRoute || isEnquetesRoute) && session.role !== "CHEF_ATELIER") {
+  if ((isSettingsRoute || isEnquetesRoute) && !hasAtelierManagementAccess(session.role)) {
     if (isApi || request.method !== "GET") {
       return NextResponse.json(
-        { error: "Cette section est réservée au Chef d'atelier." },
+        { error: "Cette section est réservée aux responsables atelier." },
         { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }
