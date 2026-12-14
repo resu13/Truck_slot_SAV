@@ -5,6 +5,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { createAtelierSession, destroyAtelierSession } from "@/lib/auth/atelier-session";
+import { isAtelierRole } from "@/lib/auth/atelier-role";
 
 export interface LoginActionState {
   error: string | null;
@@ -38,6 +39,9 @@ export async function loginAtelierAction(
     if (!user.actif) {
       return { error: "Ce compte atelier est désactivé. Contactez un chef d’atelier." };
     }
+    if (!isAtelierRole(user.role)) {
+      return { error: "Ce rôle ne permet pas d’accéder à l’espace atelier." };
+    }
 
     await createAtelierSession({
       id: user.id,
@@ -50,7 +54,7 @@ export async function loginAtelierAction(
     return { error: "Le service de connexion est temporairement indisponible." };
   }
 
-  redirect("/atelier/planning");
+  redirect("/sav/rdv");
 }
 
 export async function logoutAtelierAction(): Promise<never> {

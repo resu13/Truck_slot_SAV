@@ -13,6 +13,6 @@ export default function AtelierLoginPage() {
 
 async function LoginGate() {
   const user = await getCurrentAtelierUser();
-  if (user) redirect("/atelier/planning");
+  if (user) redirect("/sav/rdv");
   return <LoginForm />;
 }

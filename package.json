@@ -9,6 +9,7 @@
     "start": "next start",
     "db:migrate:deploy": "prisma migrate deploy",
     "notifications:cron": "node scripts/run-notification-cron.mjs",
+    "pointages:cron": "node scripts/run-pointage-cron.mjs",
     "seed": "tsx prisma/seed.ts"
   },
   "prisma": {
@@ -34,7 +35,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
+    "@tailwindcss/postcss": "4.3.3",
     "@types/node": "^20.19.43",
     "@types/react": "^19",
     "@types/react-dom": "^19",

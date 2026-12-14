@@ -14,7 +14,7 @@ envVarGroups:
       - key: CRON_SECRET
         generateValue: true
       - key: NOTIFICATIONS_MODE
-        value: mock
+        value: live
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
@@ -56,5 +56,15 @@ services:
     schedule: "0 7 * * *"
     buildCommand: npm ci && npx prisma generate --schema=prisma/schema.prisma
     startCommand: npm run notifications:cron
+    envVars:
+      - fromGroup: truckslot-shared-runtime
+  - type: cron
+    name: truckslot-pointage-watchdog
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb
+    schedule: "*/15 * * * *"
+    buildCommand: npm ci && npx prisma generate --schema=prisma/schema.prisma
+    startCommand: npm run pointages:cron
     envVars:
       - fromGroup: truckslot-shared-runtime

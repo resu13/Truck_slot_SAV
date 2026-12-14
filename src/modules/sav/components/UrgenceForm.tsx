@@ -116,7 +116,7 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
       setErreur(null);
       try {
         const res = await fetch(
-          `/api/atelier/travees-libres?configurationArrivee=${configurationArrivee}`,
+          `/api/sav/rdv/resources?configurationArrivee=${configurationArrivee}`,
           { signal: controller.signal }
         );
         const data = await res.json();
@@ -144,7 +144,7 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
     setLoading(true);
     setErreur(null);
     try {
-      const res = await fetch("/api/atelier/urgence", {
+      const res = await fetch("/api/sav/rdv/urgence", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

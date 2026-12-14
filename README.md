@@ -1,5 +1,9 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Guide d'utilisation
+
+Les parcours utilisateurs, les rôles atelier et les permissions sont décrits dans [GUIDE_UTILISATION.md](./GUIDE_UTILISATION.md).
+
 ## Getting Started
 
 First, run the development server:
@@ -22,7 +26,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 ## Public reservation flow
 
-The public four-step booking flow is available at `/reservation`. It uses `GET /api/camion/[immat]` to prefill known vehicles, `GET /api/creneaux` for live capacity, and `POST /api/reservation` to atomically create and assign a booking. The secure link at `/rdv/[token]` allows customers to review the ticket and reschedule or cancel while its status is `CONFIRME` and before its start; a replacement slot must still respect the two-hour minimum lead time. `/suivi` lets a customer locate the dossier with both the ticket number and its secure token.
+The public four-step booking flow is available at `/reservation`. It uses `GET /api/camion/[immat]` to prefill known vehicles, `GET /api/creneaux` for live capacity, and `POST /api/reservation` to atomically create and assign a booking. Booking a known vehicle requires a one-time code sent to the email address already registered for its client; the code expires after 10 minutes, is limited to five attempts, and requests are limited to three per vehicle every 15 minutes. Live email delivery must be configured for this verification flow. Deploy the `ReservationVerification` table with `npx prisma migrate deploy` and regenerate Prisma Client. The secure link at `/rdv/[token]` allows customers to review the ticket and reschedule or cancel while its status is `CONFIRME` and before its start; a replacement slot must still respect the two-hour minimum lead time. `/suivi` lets a customer locate the dossier with both the ticket number and its secure token.
 
 ## Planning Atelier MAN
 

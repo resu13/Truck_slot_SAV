@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { genererBonSortieHTML } from "@/lib/pdf/bon-sortie";
 import { PrintButton } from "./PrintButton";
 import { Button } from "@/components/ui/button";
+import { ClientPortalNavbar } from "@/components/ClientPortalNavbar";
 
 export default function BonSortiePage({
   params,
@@ -13,9 +14,12 @@ export default function BonSortiePage({
   params: Promise<{ token: string }>;
 }) {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Chargement du bon de sortie...</div>}>
-      <BonSortieContent params={params} />
-    </Suspense>
+    <>
+      <ClientPortalNavbar />
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Chargement du bon de sortie...</div>}>
+        <BonSortieContent params={params} />
+      </Suspense>
+    </>
   );
 }
 

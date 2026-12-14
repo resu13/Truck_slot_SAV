@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import GestionRdvClient from "./GestionRdvClient";
 import { ATELIER_ADRESSE } from "@/lib/constants";
 import { getRdvClientDetails } from "@/lib/rdv-client-details";
+import { ClientPortalNavbar } from "@/components/ClientPortalNavbar";
 
 export default function GestionRdvPage({
   params,
@@ -10,9 +11,12 @@ export default function GestionRdvPage({
   params: Promise<{ token: string }>;
 }) {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Chargement de votre dossier...</div>}>
-      <GestionRdvContent params={params} />
-    </Suspense>
+    <>
+      <ClientPortalNavbar />
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Chargement de votre dossier...</div>}>
+        <GestionRdvContent params={params} />
+      </Suspense>
+    </>
   );
 }
 

@@ -5,6 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { DUREES_INTERVENTION } from "@/lib/constants";
 import { reserverCreneauDansTransaction } from "@/lib/scheduling-engine";
 import { notifierConfirmationRDV } from "@/lib/notifications/notification-service";
+import {
+  RESERVATION_VERIFICATION_COOKIE,
+  verifyReservationProof,
+} from "@/lib/reservation-verification";
 
 const ReservationSchema = z.object({
   clientId: z.string().optional(),
@@ -18,8 +22,6 @@ const ReservationSchema = z.object({
     chauffeurNom: z.string().trim().max(120).optional(),
     chauffeurTel: z.string().trim().max(40).optional(),
   }).optional(),
-  chauffeurNom: z.string().trim().max(120).optional(),
-  chauffeurTel: z.string().trim().max(40).optional(),
   newCamion: z.object({
     immatriculation: z.string().trim().min(4).max(20),
     vin: z.string().trim().max(40).optional(),
@@ -39,6 +41,21 @@ const ReservationSchema = z.object({
   dateFin: z.string().datetime(),
 });
 
+function getPhotoValidationError(photoUrl: string | null | undefined): string | null {
+  if (!photoUrl) return null;
+  const match = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/]+={0,2})$/i.exec(photoUrl);
+  if (!match || match[1].length % 4 !== 0) {
+    return "La photo doit être une image valide de 2 Mo maximum.";
+  }
+  const encoded = match[1];
+  const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+  const decodedSize = Math.floor((encoded.length * 3) / 4) - padding;
+  if (decodedSize > 2 * 1024 * 1024) {
+    return "La photo ne peut pas dépasser 2 Mo.";
+  }
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const parsed = ReservationSchema.safeParse(await request.json());
@@ -50,6 +67,8 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
+    const photoError = getPhotoValidationError(data.photoUrl);
+    if (photoError) return NextResponse.json({ error: photoError }, { status: 400 });
     const hasExistingVehicle = Boolean(data.clientId || data.camionId);
     if (
       (hasExistingVehicle && (!data.clientId || !data.camionId || data.newClient || data.newCamion)) ||
@@ -60,29 +79,44 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    const proofToken = request.cookies.get(RESERVATION_VERIFICATION_COOKIE)?.value;
+    const proof = proofToken ? await verifyReservationProof(proofToken) : null;
+    if (
+      hasExistingVehicle &&
+      (!proof || proof.clientId !== data.clientId || proof.camionId !== data.camionId)
+    ) {
+      return NextResponse.json(
+        { error: "Vérifiez l’adresse e-mail enregistrée pour ce véhicule avant de réserver." },
+        { status: 403 }
+      );
+    }
 
     const rdv = await prisma.$transaction(async (tx) => {
       let clientId: string;
       let camionId: string;
 
       if (data.clientId && data.camionId) {
+        if (!proof) throw new Error("RESERVATION_VERIFICATION_REQUIRED");
         const camion = await tx.camion.findUnique({ where: { id: data.camionId } });
         if (!camion || camion.clientId !== data.clientId) {
           throw new Error("VEHICULE_INCONNU");
         }
+        const verificationConsumed = await tx.reservationVerification.updateMany({
+          where: {
+            id: proof.challengeId,
+            clientId: data.clientId,
+            camionId: data.camionId,
+            verifiedAt: { not: null },
+            reservationUsedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          data: { reservationUsedAt: new Date() },
+        });
+        if (verificationConsumed.count !== 1) {
+          throw new Error("RESERVATION_VERIFICATION_REQUIRED");
+        }
         clientId = data.clientId;
         camionId = data.camionId;
-        await tx.camion.update({
-          where: { id: camionId },
-          data: { kilometrage: data.kilometrage },
-        });
-        await tx.client.update({
-          where: { id: clientId },
-          data: {
-            chauffeurNom: data.chauffeurNom || null,
-            chauffeurTel: data.chauffeurTel || null,
-          },
-        });
       } else {
         const client = await tx.client.create({
           data: {
@@ -127,11 +161,45 @@ export async function POST(request: NextRequest) {
         dateDebut: new Date(data.dateDebut),
         dateFin: new Date(data.dateFin),
         dureeMinutes: DUREES_INTERVENTION[data.typeIntervention],
+        kilometrageAuRdv: data.kilometrage,
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     await notifierConfirmationRDV(rdv.id);
-    return NextResponse.json({ success: true, rdv }, { status: 201 });
+    const confirmation = {
+      numeroTicket: rdv.numeroTicket,
+      tokenAnnulation: rdv.tokenAnnulation,
+      dateDebut: rdv.dateDebut,
+      dateFin: rdv.dateFin,
+      dureeMinutes: rdv.dureeMinutes,
+      typeIntervention: rdv.typeIntervention,
+      configurationArrivee: rdv.configurationArrivee,
+      descriptionPanne: rdv.descriptionPanne,
+      client: {
+        raisonSociale: rdv.client.raisonSociale,
+        chauffeurNom: hasExistingVehicle ? null : rdv.client.chauffeurNom,
+        chauffeurTel: hasExistingVehicle ? null : rdv.client.chauffeurTel,
+      },
+      camion: {
+        immatriculation: rdv.camion.immatriculation,
+        marque: rdv.camion.marque,
+        modele: rdv.camion.modele,
+        kilometrage: rdv.kilometrageAuRdv ?? rdv.camion.kilometrage,
+      },
+      travee: rdv.travee ? { nom: rdv.travee.nom } : null,
+      mecanicien: rdv.mecanicien ? { nom: rdv.mecanicien.nom } : null,
+    };
+    const response = NextResponse.json({ success: true, rdv: confirmation }, { status: 201 });
+    if (hasExistingVehicle) {
+      response.cookies.set(RESERVATION_VERIFICATION_COOKIE, "", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/api/reservation",
+        maxAge: 0,
+      });
+    }
+    return response;
   } catch (error) {
     if (error instanceof Error && [
       "CONFLIT_TRAVEE",
@@ -140,7 +208,14 @@ export async function POST(request: NextRequest) {
       "CRENEAU_INVALIDE",
       "IMMATRICULATION_DEJA_ENREGISTREE",
       "VEHICULE_INCONNU",
+      "RESERVATION_VERIFICATION_REQUIRED",
     ].includes(error.message)) {
+      if (error.message === "RESERVATION_VERIFICATION_REQUIRED") {
+        return NextResponse.json(
+          { error: "La vérification du contact a expiré ou a déjà été utilisée. Recommencez la vérification." },
+          { status: 403 }
+        );
+      }
       return NextResponse.json(
         { error: "Ce créneau ou ce véhicule n'est plus disponible. Vérifiez les informations et réessayez." },
         { status: 409 }

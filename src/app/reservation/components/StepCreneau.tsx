@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Calendar, Clock, User, Wrench } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, Clock, User, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import type { CreneauSelectionne, StepBesoinData } from "../types";
 
@@ -37,17 +35,17 @@ export function StepCreneau({
   submitting,
   erreurApi,
 }: Props) {
-  const [date, setDate] = useState<string>("");
+  const [date, setDate] = useState<string>(getDefaultDateString);
+  const [moisAffiche, setMoisAffiche] = useState(() => {
+    const initialDate = new Date(`${getDefaultDateString()}T12:00:00`);
+    return new Date(initialDate.getFullYear(), initialDate.getMonth(), 1);
+  });
   const [creneaux, setCreneaux] = useState<CreneauSelectionne[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [erreurChargement, setErreurChargement] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!date) {
-      setDate(getDefaultDateString());
-    }
-  }, [date]);
+  const aujourdhui = new Date();
+  aujourdhui.setHours(0, 0, 0, 0);
 
   useEffect(() => {
     if (!date) return;
@@ -82,8 +80,27 @@ export function StepCreneau({
   function changerJour(delta: number) {
     const d = new Date(`${date}T12:00:00`);
     d.setDate(d.getDate() + delta);
+    while (d.getDay() === 0) d.setDate(d.getDate() + delta);
     setDate(formatDateLocale(d));
+    setMoisAffiche(new Date(d.getFullYear(), d.getMonth(), 1));
   }
+
+  function changerMois(delta: number) {
+    const prochainMois = new Date(moisAffiche.getFullYear(), moisAffiche.getMonth() + delta, 1);
+    const premiereDate = new Date(prochainMois);
+    if (premiereDate < aujourdhui) premiereDate.setTime(aujourdhui.getTime());
+    while (premiereDate.getDay() === 0) premiereDate.setDate(premiereDate.getDate() + 1);
+    setMoisAffiche(prochainMois);
+    setDate(formatDateLocale(premiereDate));
+  }
+
+  const premierJourDuMois = new Date(moisAffiche.getFullYear(), moisAffiche.getMonth(), 1);
+  const decalageLundi = (premierJourDuMois.getDay() + 6) % 7;
+  const joursCalendrier = Array.from({ length: 42 }, (_, index) =>
+    new Date(moisAffiche.getFullYear(), moisAffiche.getMonth(), index - decalageLundi + 1),
+  );
+  const debutMoisCourant = new Date(aujourdhui.getFullYear(), aujourdhui.getMonth(), 1);
+  const peutAfficherMoisPrecedent = premierJourDuMois > debutMoisCourant;
 
   return (
     <Card>
@@ -97,21 +114,77 @@ export function StepCreneau({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="space-y-1.5 flex-1 min-w-[200px]">
-            <Label htmlFor="date-rdv">Date souhaitée</Label>
-            <Input
-              id="date-rdv"
-              type="date"
-              min={formatDateLocale(new Date())}
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
+        <section aria-label="Calendrier des rendez-vous" className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-slate-800">Date souhaitée</p>
+              <p className="mt-1 text-xs text-slate-500">Les dimanches et les dates passées sont désactivés.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Mois précédent"
+                disabled={!peutAfficherMoisPrecedent}
+                onClick={() => changerMois(-1)}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <p aria-live="polite" className="min-w-36 text-center font-semibold capitalize text-[#1e3a5f]">
+                {moisAffiche.toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Mois suivant"
+                onClick={() => changerMois(1)}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
-          <Button type="button" variant="outline" onClick={() => changerJour(1)}>
-            Jour suivant →
+          <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500">
+            {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((jour) => (
+              <span key={jour} className="py-2">{jour}</span>
+            ))}
+            {joursCalendrier.map((jour) => {
+              const jourSelectionnable =
+                jour.getMonth() === moisAffiche.getMonth() &&
+                jour >= aujourdhui &&
+                jour.getDay() !== 0;
+              const jourValue = formatDateLocale(jour);
+              const selectionne = jourValue === date;
+              return (
+                <button
+                  key={jourValue}
+                  type="button"
+                  disabled={!jourSelectionnable}
+                  aria-label={jour.toLocaleDateString("fr-FR", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                  })}
+                  aria-pressed={selectionne}
+                  onClick={() => setDate(jourValue)}
+                  className={`h-10 rounded-lg text-sm transition-colors ${
+                    selectionne
+                      ? "bg-[#1e3a5f] font-bold text-white"
+                      : jourSelectionnable
+                        ? "text-slate-800 hover:bg-blue-50"
+                        : "cursor-not-allowed text-slate-300"
+                  }`}
+                >
+                  {jour.getDate()}
+                </button>
+              );
+            })}
+          </div>
+          <Button type="button" variant="outline" className="mt-3" onClick={() => changerJour(1)}>
+            Jour ouvert suivant →
           </Button>
-        </div>
+        </section>
 
         {loading ? (
           <div className="py-10 text-center text-sm text-slate-500">

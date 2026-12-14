@@ -2,47 +2,15 @@ import Link from "next/link";
 import { Calendar, Wrench, Bell, Clock, ShieldCheck, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { CompanyFooter, CompanyLogo } from "@/components/CompanyHeaderInfo";
+import { CompanyFooter } from "@/components/CompanyHeaderInfo";
 import { TruckBackground } from "@/components/TruckBackground";
+import { ClientPortalNavbar } from "@/components/ClientPortalNavbar";
 
 export default function HomePage() {
   return (
     <div className="relative isolate flex min-h-screen flex-col">
       <TruckBackground overlayClassName="bg-white/35" />
-      <header className="bg-[#1e3a5f] text-white shadow-sm">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4 px-4 py-4">
-          <div className="flex items-center gap-2.5">
-            <CompanyLogo />
-            <div>
-              <span className="font-extrabold text-xl tracking-tight">TruckSlot</span>
-              <span className="ml-2 text-xs px-2 py-0.5 rounded bg-white/15 text-slate-200">
-                SAV Poids Lourds
-              </span>
-            </div>
-          </div>
-          <nav className="flex items-center gap-3">
-            <Link href="/reservation">
-              <Button variant="orange" size="sm">
-                Prendre RDV
-              </Button>
-            </Link>
-            <Link href="/suivi">
-              <Button variant="ghost" size="sm" className="text-white hover:bg-white/10 hover:text-white">
-                Suivre un ticket
-              </Button>
-            </Link>
-            <Link href="/atelier/login">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-white hover:bg-white/10 hover:text-white"
-              >
-                Accès Atelier
-              </Button>
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <ClientPortalNavbar />
 
       <main className="flex-1 bg-white/45">
         <section className="max-w-6xl mx-auto px-4 py-16 text-center space-y-6">
@@ -59,16 +27,10 @@ export default function HomePage() {
 
           <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
             <Link href="/reservation">
-              <Button size="lg" className="text-base px-8">
+              <Button size="lg" className="text-base px-8 bg-[#F58220] text-white hover:bg-[#d96d12]">
                 <Calendar className="h-5 w-5" />
                 Prendre un rendez-vous
                 <ArrowRight className="h-4 w-4" />
-              </Button>
-            </Link>
-            <Link href="/atelier/login">
-              <Button size="lg" variant="outline" className="text-base px-8">
-                <Wrench className="h-5 w-5" />
-                Espace Chef d&apos;Atelier
               </Button>
             </Link>
           </div>

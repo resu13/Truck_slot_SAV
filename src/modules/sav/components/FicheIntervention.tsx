@@ -28,6 +28,8 @@ export function FicheIntervention({
   onOpenChange,
   onStatutUpdated,
   onAffectationUpdated,
+  canManage,
+  canMarkArrival,
 }: {
   rdv: AtelierRdv | null;
   open: boolean;
@@ -36,6 +38,8 @@ export function FicheIntervention({
   onOpenChange: (open: boolean) => void;
   onStatutUpdated: () => void;
   onAffectationUpdated: () => void;
+  canManage: boolean;
+  canMarkArrival: boolean;
 }) {
   const [loading, setLoading] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -59,7 +63,7 @@ export function FicheIntervention({
     let active = true;
     async function chargerPhoto() {
       try {
-        const res = await fetch(`/api/atelier/photo/${rdvId}`);
+        const res = await fetch(`/api/sav/rdv/photo/${rdvId}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Chargement de la photo impossible.");
         if (active) setPhotoUrl(data.photoUrl ?? null);
@@ -109,7 +113,7 @@ export function FicheIntervention({
     setLoading(true);
     setErreur(null);
     try {
-      const res = await fetch("/api/atelier/statut", {
+      const res = await fetch("/api/sav/rdv/statut", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rdvId: rdv.id, nouveauStatut }),
@@ -134,7 +138,7 @@ export function FicheIntervention({
     setLoading(true);
     setErreur(null);
     try {
-      const res = await fetch("/api/atelier/affectation", {
+      const res = await fetch("/api/sav/rdv/affectation", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rdvId: rdv.id, mecanicienId: mecanicienId || null }),
@@ -195,7 +199,7 @@ export function FicheIntervention({
                 )}
               </dd>
             </div>
-            <div><dt className="text-xs text-slate-500">Kilométrage</dt><dd className="font-semibold">{rdv.camion.kilometrage.toLocaleString("fr-FR")} km</dd></div>
+            <div><dt className="text-xs text-slate-500">Kilométrage</dt><dd className="font-semibold">{(rdv.kilometrageAuRdv ?? rdv.camion.kilometrage).toLocaleString("fr-FR")} km</dd></div>
             <div><dt className="text-xs text-slate-500">Configuration</dt><dd className="font-semibold">{rdv.configurationArrivee === "ATTELE" ? "ATTELE · ensemble routier" : "SOLO · tracteur seul"}</dd></div>
             <div><dt className="text-xs text-slate-500">Société</dt><dd className="font-semibold">{rdv.client.raisonSociale}</dd></div>
             <div><dt className="text-xs text-slate-500">ICE</dt><dd className="font-semibold">{rdv.client.ice || "Non renseigné"}</dd></div>
@@ -241,33 +245,42 @@ export function FicheIntervention({
         )}
 
         <section className="rounded-lg border border-blue-200 bg-blue-50/60 p-4">
-          <label htmlFor="technicien" className="mb-2 block font-semibold text-[#1e3a5f]">
-            Technicien affecté
-          </label>
-          <Select
-            id="technicien"
-            value={rdv.mecanicienId ?? ""}
-            disabled={loading || estTerminal}
-            onChange={(event) => affecterTechnicien(event.target.value)}
-          >
-            <option value="">À affecter</option>
-            {rdv.mecanicien && !techniciensDisponibles.some((technicien) => technicien.id === rdv.mecanicienId) && (
-              <option value={rdv.mecanicien.id}>{rdv.mecanicien.nom} · affectation actuelle</option>
-            )}
-            {techniciensDisponibles.map((technicien) => (
-              <option key={technicien.id} value={technicien.id}>
-                {technicien.nom} · {technicien.specialite.replaceAll("_", " ")}
-              </option>
-            ))}
-          </Select>
-          <p className="mt-1 text-xs text-slate-500">
-            La disponibilité est revérifiée par le serveur pour tout le créneau.
-          </p>
+          {canManage ? (
+            <>
+              <label htmlFor="technicien" className="mb-2 block font-semibold text-[#1e3a5f]">
+                Technicien affecté
+              </label>
+              <Select
+                id="technicien"
+                value={rdv.mecanicienId ?? ""}
+                disabled={loading || estTerminal}
+                onChange={(event) => affecterTechnicien(event.target.value)}
+              >
+                <option value="">À affecter</option>
+                {rdv.mecanicien && !techniciensDisponibles.some((technicien) => technicien.id === rdv.mecanicienId) && (
+                  <option value={rdv.mecanicien.id}>{rdv.mecanicien.nom} · affectation actuelle</option>
+                )}
+                {techniciensDisponibles.map((technicien) => (
+                  <option key={technicien.id} value={technicien.id}>
+                    {technicien.nom} · {technicien.specialite.replaceAll("_", " ")}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 text-xs text-slate-500">
+                La disponibilité est revérifiée par le serveur pour tout le créneau.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-slate-500">Technicien affecté</p>
+              <p className="font-semibold text-[#1e3a5f]">{rdv.mecanicien?.nom || "Aucun technicien affecté"}</p>
+            </>
+          )}
         </section>
 
         {erreur && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{erreur}</p>}
 
-        {clotureConfirmee && (
+        {clotureConfirmee && rdv.tokenAnnulation && (
           <div className="rounded-lg border border-green-200 bg-green-50 p-4">
             <p className="font-bold text-green-900">Dossier clôturé · fiche de sortie disponible</p>
             <p className="mt-1 text-sm text-green-800">Ouvrez le récapitulatif pour l’imprimer ou l’enregistrer en PDF.</p>
@@ -279,32 +292,37 @@ export function FicheIntervention({
       </DialogContent>
 
       <DialogFooter className="flex-wrap">
-        {rdv.statut === "CONFIRME" && (
+        {canMarkArrival && rdv.statut === "CONFIRME" && (
           <Button type="button" disabled={loading} onClick={() => changerStatut("ARRIVE")}>
             🚛 Marquer arrivé
           </Button>
         )}
-        {rdv.statut === "ARRIVE" && (
+        {canManage && rdv.statut === "ARRIVE" && (
           <Button type="button" variant="orange" disabled={loading} onClick={() => changerStatut("EN_COURS")}>
             🔧 Démarrer l&apos;intervention
           </Button>
         )}
-        {rdv.statut === "EN_COURS" && (
+        {canManage && rdv.statut === "EN_COURS" && (
           <Button type="button" variant="green" disabled={loading} onClick={() => changerStatut("PRET_RETRAIT")}>
             ✅ Camion prêt · notifier client
           </Button>
         )}
-        {rdv.statut === "PRET_RETRAIT" && (
+        {canManage && rdv.statut === "TERMINE_ATELIER" && (
+          <Button type="button" variant="green" disabled={loading} onClick={() => changerStatut("PRET_RETRAIT")}>
+            ✅ Camion prêt · notifier client
+          </Button>
+        )}
+        {canManage && rdv.statut === "PRET_RETRAIT" && (
           <Button type="button" variant="secondary" disabled={loading} onClick={() => changerStatut("CLOTURE")}>
             🏁 Clôturer le dossier
           </Button>
         )}
-        {!estTerminal && (
+        {canManage && !estTerminal && rdv.statut !== "EN_COURS_ATELIER" && rdv.statut !== "TERMINE_ATELIER" && (
           <Button type="button" variant="destructive" disabled={loading} onClick={() => changerStatut("ANNULE")}>
             Annuler le rendez-vous
           </Button>
         )}
-        {(rdv.statut === "PRET_RETRAIT" || rdv.statut === "CLOTURE") && (
+        {(rdv.statut === "PRET_RETRAIT" || rdv.statut === "CLOTURE") && rdv.tokenAnnulation && (
           <Link href={`/rdv/${rdv.tokenAnnulation}/bon-sortie`} target="_blank">
             <Button type="button" variant="outline"><FileText className="h-4 w-4" /> Bon de sortie</Button>
           </Link>

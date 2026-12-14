@@ -1,15 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { StepIndicateur } from "./components/StepIndicateur";
 import { StepVehicule } from "./components/StepVehicule";
 import { StepBesoin } from "./components/StepBesoin";
 import { StepCreneau } from "./components/StepCreneau";
 import { StepConfirmation } from "./components/StepConfirmation";
-import { CompanyLogo } from "@/components/CompanyHeaderInfo";
 import { TruckBackground } from "@/components/TruckBackground";
+import { ClientPortalNavbar } from "@/components/ClientPortalNavbar";
 import type {
   CreneauSelectionne,
   RdvConfirme,
@@ -68,12 +66,6 @@ export default function ReservationPage() {
                 chauffeurTel: vehicule.chauffeurTel || vehicule.gestionnaireTel,
               },
             }),
-        ...(vehicule.clientId
-          ? {
-              chauffeurNom: vehicule.chauffeurNom,
-              chauffeurTel: vehicule.chauffeurTel,
-            }
-          : {}),
         ...(vehicule.camionId
           ? { camionId: vehicule.camionId }
           : {
@@ -121,21 +113,7 @@ export default function ReservationPage() {
   return (
     <div className="relative isolate min-h-screen">
       <TruckBackground overlayClassName="bg-white/40" />
-      <header className="bg-[#1e3a5f] text-white py-4 px-4 shadow-sm">
-        <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <Link href="/" className="flex items-center gap-2 font-bold text-lg">
-            <CompanyLogo />
-            <span>TruckSlot SAV</span>
-          </Link>
-          <Link
-            href="/"
-            className="text-xs sm:text-sm text-slate-200 hover:text-white inline-flex items-center gap-1"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Accueil
-          </Link>
-        </div>
-      </header>
+      <ClientPortalNavbar />
 
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
         <StepIndicateur etapeActuelle={etape} />

@@ -196,6 +196,7 @@ export interface ReserverCreneauParams {
   dateDebut: Date;
   dateFin: Date;
   dureeMinutes: number;
+  kilometrageAuRdv?: number | null;
 }
 
 function validerCreneau(params: ReserverCreneauParams): void {
@@ -288,6 +289,9 @@ export async function reserverCreneauDansTransaction(
       dateDebut: params.dateDebut,
       dateFin: params.dateFin,
       dureeMinutes: params.dureeMinutes,
+      kilometrageAuRdv: params.kilometrageAuRdv ?? null,
+      tempsPrevuRdvMin: params.dureeMinutes,
+      heureRestitutionPrevue: params.dateFin,
       statut: StatutRDV.CONFIRME,
     },
     include: {
@@ -320,7 +324,7 @@ export async function replanifierRendezVous(
     if (!rdv) throw new Error("RDV_INCONNU");
     if (
       rdv.statut !== StatutRDV.CONFIRME ||
-      Date.now() >= rdv.dateDebut.getTime()
+      rdv.dateDebut.getTime() < Date.now() + DELAI_MIN_RESERVATION_HEURES * 60 * 60 * 1000
     ) {
       throw new Error("MODIFICATION_NON_AUTORISEE");
     }
@@ -337,6 +341,7 @@ export async function replanifierRendezVous(
       dateDebut: creneau.dateDebut,
       dateFin: creneau.dateFin,
       dureeMinutes: creneau.dureeMinutes,
+      kilometrageAuRdv: rdv.kilometrageAuRdv,
     };
     validerCreneau(params);
 
@@ -381,6 +386,7 @@ export async function replanifierRendezVous(
         mecanicienId: params.mecanicienId,
         dateDebut: params.dateDebut,
         dateFin: params.dateFin,
+        heureRestitutionPrevue: params.dateFin,
       },
       include: { client: true, camion: true, travee: true, mecanicien: true },
     });
@@ -393,7 +399,10 @@ export async function annulerRendezVous(token: string) {
       where: { tokenAnnulation: token },
     });
     if (!rdv) throw new Error("RDV_INCONNU");
-    if (rdv.statut !== StatutRDV.CONFIRME || Date.now() >= rdv.dateDebut.getTime()) {
+    if (
+      rdv.statut !== StatutRDV.CONFIRME ||
+      rdv.dateDebut.getTime() < Date.now() + DELAI_MIN_RESERVATION_HEURES * 60 * 60 * 1000
+    ) {
       throw new Error("MODIFICATION_NON_AUTORISEE");
     }
 

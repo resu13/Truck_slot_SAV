@@ -57,7 +57,7 @@ export function StepConfirmation({ rdv }: { rdv: RdvConfirme }) {
           Rendez-vous confirmé !
         </CardTitle>
         <p className="text-sm text-slate-600">
-          Votre confirmation est enregistrée. Les notifications suivent la configuration de l&apos;atelier.
+          Votre confirmation est enregistrée. Les notifications suivent la configuration de l’atelier.
         </p>
       </CardHeader>
 
@@ -82,14 +82,16 @@ export function StepConfirmation({ rdv }: { rdv: RdvConfirme }) {
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4 text-sm">
-          <div className="p-3 rounded-lg bg-slate-50">
-            <div className="text-xs text-slate-500">Société &amp; chauffeur</div>
-            <div className="font-semibold text-slate-900">{rdv.client.raisonSociale}</div>
-            <div className="text-slate-600">
-              {rdv.client.chauffeurNom || "Chauffeur non renseigné"}
-              {rdv.client.chauffeurTel ? ` · ${rdv.client.chauffeurTel}` : ""}
+          {rdv.client && (
+            <div className="p-3 rounded-lg bg-slate-50">
+              <div className="text-xs text-slate-500">Société &amp; chauffeur</div>
+              <div className="font-semibold text-slate-900">{rdv.client.raisonSociale}</div>
+              <div className="text-slate-600">
+                {rdv.client.chauffeurNom || "Chauffeur non renseigné"}
+                {rdv.client.chauffeurTel ? ` · ${rdv.client.chauffeurTel}` : ""}
+              </div>
             </div>
-          </div>
+          )}
           <div className="p-3 rounded-lg bg-slate-50">
             <div className="text-xs text-slate-500">Véhicule</div>
             <div className="font-semibold text-slate-900">

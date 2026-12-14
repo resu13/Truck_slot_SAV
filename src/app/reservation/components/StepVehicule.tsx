@@ -20,21 +20,32 @@ export function StepVehicule({ initialData, onNext }: Props) {
   const [searchedOnce, setSearchedOnce] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [erreurRecherche, setErreurRecherche] = useState<string | null>(null);
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [codeRequested, setCodeRequested] = useState(false);
+  const [reservationVerified, setReservationVerified] = useState(false);
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const immat = form.immatriculation.trim();
     if (immat.length < 4) {
       setSearchedOnce(false);
+      setSearching(false);
       return;
     }
 
+    const controller = new AbortController();
+    setSearching(true);
     const timer = setTimeout(async () => {
-      setSearching(true);
       setErreurRecherche(null);
       try {
-        const res = await fetch(`/api/camion/${encodeURIComponent(immat)}`);
+        const res = await fetch(`/api/camion/${encodeURIComponent(immat)}`, {
+          signal: controller.signal,
+        });
         if (!res.ok) throw new Error("Échec de la recherche");
         const data = await res.json();
+        if (controller.signal.aborted) return;
         setSearchedOnce(true);
 
         if (data.found && data.camion && data.client) {
@@ -50,13 +61,13 @@ export function StepVehicule({ initialData, onNext }: Props) {
             kilometrage: data.camion.kilometrage,
             longueurType: data.camion.longueurType,
             raisonSociale: data.client.raisonSociale,
-            ice: data.client.ice ?? "",
+            ice: "",
             typeContrat: data.client.typeContrat,
-            gestionnaireNom: data.client.gestionnaireNom,
-            gestionnaireEmail: data.client.gestionnaireEmail,
-            gestionnaireTel: data.client.gestionnaireTel,
-            chauffeurNom: data.client.chauffeurNom ?? "",
-            chauffeurTel: data.client.chauffeurTel ?? "",
+            gestionnaireNom: "",
+            gestionnaireEmail: "",
+            gestionnaireTel: "",
+            chauffeurNom: "",
+            chauffeurTel: "",
           }));
         } else {
           setForm((prev) => ({
@@ -68,14 +79,71 @@ export function StepVehicule({ initialData, onNext }: Props) {
           }));
         }
       } catch {
-        setErreurRecherche("La recherche du véhicule a échoué. Vérifiez votre connexion et réessayez.");
+        if (!controller.signal.aborted) {
+          setErreurRecherche("La recherche du véhicule a échoué. Vérifiez votre connexion et réessayez.");
+        }
       } finally {
-        setSearching(false);
+        if (!controller.signal.aborted) setSearching(false);
       }
     }, 500);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [form.immatriculation]);
+
+  async function demanderCode() {
+    if (!verificationEmail.trim()) {
+      setErreur("Saisissez l’adresse e-mail du contact enregistré pour recevoir un code.");
+      return;
+    }
+    setVerificationBusy(true);
+    setErreur(null);
+    setVerificationMessage(null);
+    try {
+      const response = await fetch("/api/reservation/verification/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          immatriculation: form.immatriculation,
+          email: verificationEmail,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Impossible d’envoyer le code.");
+      setCodeRequested(true);
+      setVerificationMessage(data.message);
+    } catch (error) {
+      setErreur(error instanceof Error ? error.message : "Impossible d’envoyer le code.");
+    } finally {
+      setVerificationBusy(false);
+    }
+  }
+
+  async function confirmerCode() {
+    setVerificationBusy(true);
+    setErreur(null);
+    try {
+      const response = await fetch("/api/reservation/verification/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          immatriculation: form.immatriculation,
+          email: verificationEmail,
+          code: verificationCode,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Le code est invalide ou expiré.");
+      setReservationVerified(true);
+      setVerificationMessage("Contact vérifié. Vous pouvez poursuivre la réservation.");
+    } catch (error) {
+      setErreur(error instanceof Error ? error.message : "Le code est invalide ou expiré.");
+    } finally {
+      setVerificationBusy(false);
+    }
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -85,6 +153,10 @@ export function StepVehicule({ initialData, onNext }: Props) {
     }
     if (form.immatriculation.trim().length < 4) {
       setErreur("Veuillez saisir une immatriculation valide.");
+      return;
+    }
+    if (form.found && !reservationVerified) {
+      setErreur("Vérifiez l’adresse e-mail enregistrée avant de continuer.");
       return;
     }
     if (!form.found) {
@@ -125,6 +197,11 @@ export function StepVehicule({ initialData, onNext }: Props) {
                   setSearchedOnce(false);
                   setErreurRecherche(null);
                   setErreur(null);
+                  setVerificationEmail("");
+                  setVerificationCode("");
+                  setCodeRequested(false);
+                  setReservationVerified(false);
+                  setVerificationMessage(null);
                   setForm((prev) => ({
                     ...prev,
                     ...(prev.found
@@ -187,13 +264,60 @@ export function StepVehicule({ initialData, onNext }: Props) {
                 <p>
                   <strong>Société :</strong> {form.raisonSociale}
                 </p>
-                <p>
-                  <strong>Contact :</strong> {form.gestionnaireNom} ({form.gestionnaireTel})
-                </p>
-                {form.ice && <p><strong>ICE :</strong> {form.ice}</p>}
+                <p>Les coordonnées du contact et du chauffeur restent protégées.</p>
                 {form.vin && <p><strong>VIN :</strong> {form.vin}</p>}
-                <p><strong>Chauffeur :</strong> {form.chauffeurNom || "Non renseigné"} ({form.chauffeurTel || "Non renseigné"})</p>
                 <p><strong>Dernier kilométrage connu :</strong> {form.kilometrage.toLocaleString("fr-FR")} km</p>
+              </div>
+              <div className="border-t border-green-200 pt-3 space-y-3">
+                <p className="text-sm font-medium text-slate-800">
+                  Vérifiez que vous êtes autorisé à réserver ce véhicule.
+                </p>
+                <div className="grid sm:grid-cols-[1fr_auto] gap-2 items-end">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="verification-email">E-mail du contact enregistré</Label>
+                    <Input
+                      id="verification-email"
+                      type="email"
+                      autoComplete="email"
+                      value={verificationEmail}
+                      disabled={reservationVerified || verificationBusy}
+                      onChange={(e) => setVerificationEmail(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={demanderCode}
+                    disabled={verificationBusy || reservationVerified}
+                  >
+                    {verificationBusy ? "Envoi..." : "Envoyer un code"}
+                  </Button>
+                </div>
+                {codeRequested && !reservationVerified && (
+                  <div className="grid sm:grid-cols-[1fr_auto] gap-2 items-end">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="verification-code">Code reçu par e-mail</Label>
+                      <Input
+                        id="verification-code"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        value={verificationCode}
+                        onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={confirmerCode}
+                      disabled={verificationBusy || verificationCode.length !== 6}
+                    >
+                      {verificationBusy ? "Vérification..." : "Vérifier le code"}
+                    </Button>
+                  </div>
+                )}
+                {verificationMessage && (
+                  <p className="text-sm text-green-800" role="status">{verificationMessage}</p>
+                )}
               </div>
             </div>
           )}

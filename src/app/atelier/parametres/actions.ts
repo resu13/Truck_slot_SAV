@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
-import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
+import { canConfigureSavWorkshop } from "@/modules/sav/services/permissions";
 
 export type SettingsActionResult = { ok: true; message: string } | { ok: false; error: string };
 
@@ -55,17 +55,17 @@ function revalidateSettings(): void {
   revalidatePath("/atelier");
 }
 
-async function requireChefAtelier(): Promise<SettingsActionResult | null> {
+async function requireWorkshopConfiguration(): Promise<SettingsActionResult | null> {
   const user = await getCurrentAtelierUser();
   if (!user) return { ok: false, error: "Votre session a expiré. Reconnectez-vous." };
-  if (!hasAtelierManagementAccess(user.role)) {
-    return { ok: false, error: "Cette action est réservée aux responsables atelier." };
+  if (!canConfigureSavWorkshop(user.role)) {
+    return { ok: false, error: "Cette action est réservée au Chef d’atelier et au Directeur SAV." };
   }
   return null;
 }
 
 export async function saveTravee(data: FormData): Promise<SettingsActionResult> {
-  const authorizationError = await requireChefAtelier();
+  const authorizationError = await requireWorkshopConfiguration();
   if (authorizationError) return authorizationError;
 
   const parsed = traveeSchema.safeParse({
@@ -105,7 +105,7 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
 }
 
 export async function saveMecanicien(data: FormData): Promise<SettingsActionResult> {
-  const authorizationError = await requireChefAtelier();
+  const authorizationError = await requireWorkshopConfiguration();
   if (authorizationError) return authorizationError;
 
   const parsed = mecanicienSchema.safeParse({
@@ -155,7 +155,7 @@ const absenceSchema = z.object({
 });
 
 export async function createIndisponibilite(data: FormData): Promise<SettingsActionResult> {
-  const authorizationError = await requireChefAtelier();
+  const authorizationError = await requireWorkshopConfiguration();
   if (authorizationError) return authorizationError;
 
   const parsed = absenceSchema.safeParse({
@@ -222,7 +222,7 @@ export async function createIndisponibilite(data: FormData): Promise<SettingsAct
 }
 
 export async function deleteIndisponibilite(data: FormData): Promise<SettingsActionResult> {
-  const authorizationError = await requireChefAtelier();
+  const authorizationError = await requireWorkshopConfiguration();
   if (authorizationError) return authorizationError;
 
   const id = getString(data, "id").trim();

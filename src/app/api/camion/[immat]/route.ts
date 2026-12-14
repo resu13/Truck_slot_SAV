@@ -20,8 +20,21 @@ export async function GET(
           mode: "insensitive",
         },
       },
-      include: {
-        client: true,
+      select: {
+        id: true,
+        immatriculation: true,
+        vin: true,
+        marque: true,
+        modele: true,
+        kilometrage: true,
+        longueurType: true,
+        client: {
+          select: {
+            id: true,
+            raisonSociale: true,
+            typeContrat: true,
+          },
+        },
       },
     });
 

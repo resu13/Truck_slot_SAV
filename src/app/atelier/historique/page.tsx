@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
+import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
 import { prisma } from "@/lib/prisma";
 import {
   buildHistoriqueExportUrl,
@@ -49,6 +50,7 @@ async function HistoriqueContent({
 }) {
   const user = await getCurrentAtelierUser();
   if (!user) redirect("/atelier/login");
+  if (!hasAtelierManagementAccess(user.role)) redirect("/sav/rdv");
 
   const params = await searchParams;
   const parsed = parseHistoriqueFilters(params);
@@ -96,7 +98,7 @@ async function HistoriqueContent({
             <p className="mt-1 text-sm text-slate-600">{total} dossier(s) correspondant aux filtres.</p>
           </div>
           <Link href={buildHistoriqueExportUrl(filters)}>
-            <Button className="bg-[#E4002B] text-white hover:bg-[#bd0024]">
+            <Button className="bg-[#00843D] text-white hover:bg-[#006b31]">
               Exporter l&apos;historique (CSV / Excel)
             </Button>
           </Link>
@@ -183,9 +185,13 @@ async function HistoriqueContent({
               {rdvs.map((rdv) => (
                 <tr key={rdv.id} className="align-top hover:bg-slate-50">
                   <td className="px-4 py-3">
-                    <Link href={`/rdv/${rdv.tokenAnnulation}`} className="font-mono font-bold text-[#0F172A] underline decoration-slate-300 underline-offset-2">
-                      {rdv.numeroTicket}
-                    </Link>
+                    {user.role === "DIRECTEUR_GENERAL" ? (
+                      <span className="font-mono font-bold text-[#0F172A]">{rdv.numeroTicket}</span>
+                    ) : (
+                      <Link href={`/rdv/${rdv.tokenAnnulation}`} className="font-mono font-bold text-[#0F172A] underline decoration-slate-300 underline-offset-2">
+                        {rdv.numeroTicket}
+                      </Link>
+                    )}
                     <p className="mt-1 whitespace-nowrap text-xs text-slate-600">
                       {dateHeure(rdv.dateDebut, { dateStyle: "medium" })} · {dateHeure(rdv.dateDebut, { hour: "2-digit", minute: "2-digit" })}
                     </p>

@@ -5,6 +5,7 @@ import { Resend } from "resend";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getNotificationsMode, type NotificationsMode } from "./mode";
+import { redactSecureRdvLinks } from "./redact-secure-links";
 
 const emailSchema = z.string().trim().email();
 const DEFAULT_EMAIL_FROM = "SAV Atelier MAN <no-reply@atelier-man.local>";
@@ -47,15 +48,14 @@ export async function envoyerEmailAtelier({
   const replyTo = process.env.EMAIL_REPLY_TO?.trim();
 
   if (mode !== "live") {
-    const summary = text.replace(/\s+/g, " ").trim().slice(0, 320) || "(contenu vide)";
     console.log(
       [
         "[EMAIL MOCK]",
         `From (no-reply): ${from}`,
         `Reply-To: ${replyTo || "(non configuré)"}`,
-        `To: ${parsedTo.data}`,
+        "To: (masqué)",
         `Subject: ${subject}`,
-        `Résumé: ${summary}`,
+        "Contenu: (expurgé)",
       ].join("\n")
     );
     return { success: true, mode: "mock", id: `mock-email-${randomUUID()}` };
@@ -117,7 +117,7 @@ export async function sendEmail(
         type: "EMAIL",
         destinataire: to,
         sujet: subject,
-        corps: text,
+        corps: redactSecureRdvLinks(text),
         statut: result.success
           ? result.mode === "mock"
             ? "SIMULE"

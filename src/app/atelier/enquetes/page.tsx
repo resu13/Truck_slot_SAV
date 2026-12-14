@@ -53,7 +53,7 @@ async function EnquetesContent({
 }) {
   const user = await getCurrentAtelierUser();
   if (!user) redirect("/atelier/login");
-  if (!hasAtelierManagementAccess(user.role)) redirect("/atelier/planning");
+  if (!hasAtelierManagementAccess(user.role)) redirect("/sav/rdv");
 
   const params = await searchParams;
   const parsed = parseEnqueteFilters(params);
@@ -131,7 +131,7 @@ async function EnquetesContent({
             <h1 className="mt-1 text-2xl font-extrabold text-[#0F172A]">Enquêtes de satisfaction client</h1>
           </div>
           <Link href={buildEnqueteExportUrl(filters)}>
-            <Button className="bg-[#E4002B] text-white hover:bg-[#bd0024]">Exporter les enquêtes (CSV)</Button>
+            <Button className="bg-[#00843D] text-white hover:bg-[#006b31]">Exporter les enquêtes (CSV)</Button>
           </Link>
         </div>
 
@@ -211,9 +211,15 @@ async function EnquetesContent({
                         Reçu le {new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Africa/Casablanca" }).format(survey.soumisLe)}
                       </p>
                     </div>
-                    <Link href={`/rdv/${survey.rendezVous.tokenAnnulation}`} className="text-sm font-semibold text-[#0F172A] underline underline-offset-2">
-                      {survey.rendezVous.numeroTicket} · {survey.rendezVous.camion.immatriculation}
-                    </Link>
+                    {user.role === "DIRECTEUR_GENERAL" ? (
+                      <span className="text-sm font-semibold text-[#0F172A]">
+                        {survey.rendezVous.numeroTicket} · {survey.rendezVous.camion.immatriculation}
+                      </span>
+                    ) : (
+                      <Link href={`/rdv/${survey.rendezVous.tokenAnnulation}`} className="text-sm font-semibold text-[#0F172A] underline underline-offset-2">
+                        {survey.rendezVous.numeroTicket} · {survey.rendezVous.camion.immatriculation}
+                      </Link>
+                    )}
                   </div>
                   <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
                     <p>Accueil : <Etoiles note={survey.noteAccueil} /></p>

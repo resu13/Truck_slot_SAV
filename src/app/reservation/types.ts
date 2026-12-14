@@ -37,7 +37,6 @@ export type CreneauSelectionne = {
 };
 
 export type RdvConfirme = {
-  id: string;
   numeroTicket: string;
   tokenAnnulation: string;
   dateDebut: string;
@@ -50,7 +49,7 @@ export type RdvConfirme = {
     raisonSociale: string;
     chauffeurNom: string | null;
     chauffeurTel: string | null;
-  };
+  } | null;
   camion: {
     immatriculation: string;
     marque: string;

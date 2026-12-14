@@ -8,6 +8,7 @@ import {
 } from "@/lib/atelier/historique";
 import { prisma } from "@/lib/prisma";
 import { STATUTS_LABELS, TYPES_INTERVENTION_LABELS } from "@/lib/constants";
+import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
 
 const CSV_HEADERS = [
   "Ticket",
@@ -37,8 +38,11 @@ const CONTRAT_LABELS: Record<string, string> = {
 };
 
 export async function GET(request: NextRequest) {
-  const { response } = await getAtelierApiUser(request);
+  const { user, response } = await getAtelierApiUser(request);
   if (response) return response;
+  if (!user || !hasAtelierManagementAccess(user.role)) {
+    return NextResponse.json({ error: "Accès à l’historique réservé aux responsables atelier." }, { status: 403 });
+  }
 
   const parsedFilters = parseHistoriqueFilters(request.nextUrl.searchParams);
   if (!parsedFilters.success) {

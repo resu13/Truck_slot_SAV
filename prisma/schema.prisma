@@ -43,8 +43,10 @@ enum StatutRDV {
   CONFIRME
   ARRIVE
   EN_COURS
+  EN_COURS_ATELIER
   PRET_RETRAIT
   CLOTURE
+  TERMINE_ATELIER
   ANNULE
 }
 
@@ -52,17 +54,35 @@ enum RoleUtilisateurAtelier {
   DIRECTEUR_SAV
   CHEF_ATELIER
   RECEPTIONNAIRE
+  DIRECTEUR_GENERAL
+}
+
+enum TypeZoneAtelier {
+  TRAVEE
+  POSTE
+  FOSSE
+}
+
+enum StatutPointageZone {
+  EN_COURS
+  CLOTURE
+  A_VERIFIER
+  CORRIGE
 }
 
 model UtilisateurAtelier {
-  id         String                 @id @default(cuid())
-  nom        String
-  email      String                 @unique
-  motDePasse String
-  role       RoleUtilisateurAtelier
-  actif      Boolean                @default(true)
-  createdAt  DateTime               @default(now())
-  updatedAt  DateTime               @updatedAt
+  id                  String                         @id @default(cuid())
+  nom                 String
+  email               String                         @unique
+  motDePasse          String
+  role                RoleUtilisateurAtelier
+  actif               Boolean                        @default(true)
+  createdAt           DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
+  pointagesEntree     PointageZone[]                 @relation("UtilisateurEntree")
+  pointagesSortie     PointageZone[]                 @relation("UtilisateurSortie")
+  revisionsEstimation HistoriqueRevisionEstimation[]
+  correctionsPointage AuditCorrectionPointage[]
 }
 
 model Client {
@@ -79,8 +99,9 @@ model Client {
 
   typeContrat TypeContrat @default(HORS_GARANTIE)
 
-  camions    Camion[]
-  rendezVous RendezVous[]
+  camions                  Camion[]
+  rendezVous               RendezVous[]
+  reservationVerifications ReservationVerification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -96,8 +117,10 @@ model Camion {
   kilometrage     Int          @default(0)
   longueurType    LongueurType @default(SOLO)
 
-  client     Client       @relation(fields: [clientId], references: [id])
-  rendezVous RendezVous[]
+  client                   Client                    @relation(fields: [clientId], references: [id])
+  rendezVous               RendezVous[]
+  pointagesZone            PointageZone[]
+  reservationVerifications ReservationVerification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -110,6 +133,7 @@ model Travee {
   estActive     Boolean @default(true)
 
   rendezVous RendezVous[]
+  zones      ZoneAtelier[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -157,12 +181,16 @@ model RendezVous {
   photoUrl             String?
   configurationArrivee ConfigurationArrivee @default(SOLO)
 
-  dateDebut    DateTime
-  dateFin      DateTime
-  dureeMinutes Int
+  dateDebut        DateTime
+  dateFin          DateTime
+  dureeMinutes     Int
+  kilometrageAuRdv Int?
 
-  statut          StatutRDV @default(CONFIRME)
-  tokenAnnulation String    @unique @default(cuid())
+  statut                 StatutRDV @default(CONFIRME)
+  tempsPrevuRdvMin       Int       @default(60)
+  heureRestitutionPrevue DateTime?
+  heureArriveeAtelier    DateTime?
+  tokenAnnulation        String    @unique @default(cuid())
 
   client     Client      @relation(fields: [clientId], references: [id])
   camion     Camion      @relation(fields: [camionId], references: [id])
@@ -171,6 +199,7 @@ model RendezVous {
 
   notificationsLog    NotificationLog[]
   enqueteSatisfaction EnqueteSatisfaction?
+  pointagesZone       PointageZone[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -178,6 +207,107 @@ model RendezVous {
   @@index([dateDebut, dateFin])
   @@index([traveeId, dateDebut, dateFin])
   @@index([mecanicienId, dateDebut, dateFin])
+}
+
+model ReservationVerification {
+  id                String    @id @default(cuid())
+  clientId          String
+  camionId          String
+  codeHash          String
+  attempts          Int       @default(0)
+  expiresAt         DateTime
+  verifiedAt        DateTime?
+  reservationUsedAt DateTime?
+  createdAt         DateTime  @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  camion Camion @relation(fields: [camionId], references: [id], onDelete: Cascade)
+
+  @@index([camionId, clientId, createdAt])
+  @@index([expiresAt])
+}
+
+model ZoneAtelier {
+  id        String          @id @default(cuid())
+  nom       String
+  type      TypeZoneAtelier
+  traveeId  String?
+  active    Boolean         @default(true)
+  travee    Travee?         @relation(fields: [traveeId], references: [id], onDelete: SetNull)
+  pointages PointageZone[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([type, nom])
+  @@index([active, type])
+}
+
+model PointageZone {
+  id                    String                         @id @default(cuid())
+  rendezVousId          String?
+  camionId              String
+  zoneId                String
+  utilisateurEntreeId   String
+  utilisateurSortieId   String?
+  typeIntervention      TypeIntervention
+  tempsPrevuRdvMin      Int?
+  estimationInitialeMin Int
+  estimationCouranteMin Int
+  ecartPlanificationMin Int?
+  entreeAt              DateTime                       @default(now())
+  sortieAt              DateTime?
+  dureeReelleMin        Int?
+  ecartExecutionMin     Int?
+  statut                StatutPointageZone             @default(EN_COURS)
+  rendezVous            RendezVous?                    @relation(fields: [rendezVousId], references: [id], onDelete: SetNull)
+  camion                Camion                         @relation(fields: [camionId], references: [id])
+  zone                  ZoneAtelier                    @relation(fields: [zoneId], references: [id])
+  utilisateurEntree     UtilisateurAtelier             @relation("UtilisateurEntree", fields: [utilisateurEntreeId], references: [id])
+  utilisateurSortie     UtilisateurAtelier?            @relation("UtilisateurSortie", fields: [utilisateurSortieId], references: [id])
+  revisions             HistoriqueRevisionEstimation[]
+  corrections           AuditCorrectionPointage[]
+  createdAt             DateTime                       @default(now())
+  updatedAt             DateTime                       @updatedAt
+
+  @@index([camionId, statut])
+  @@index([zoneId, statut])
+  @@index([rendezVousId])
+  @@index([entreeAt])
+}
+
+model HistoriqueRevisionEstimation {
+  id                    String             @id @default(cuid())
+  pointageId            String
+  ancienneEstimationMin Int
+  nouvelleEstimationMin Int
+  motif                 String             @db.Text
+  auteurId              String
+  createdAt             DateTime           @default(now())
+  pointage              PointageZone       @relation(fields: [pointageId], references: [id], onDelete: Cascade)
+  auteur                UtilisateurAtelier @relation(fields: [auteurId], references: [id])
+
+  @@index([pointageId, createdAt])
+}
+
+model AuditCorrectionPointage {
+  id             String             @id @default(cuid())
+  pointageId     String
+  champModifie   String
+  ancienneValeur String?            @db.Text
+  nouvelleValeur String?            @db.Text
+  motif          String             @db.Text
+  auteurId       String
+  createdAt      DateTime           @default(now())
+  pointage       PointageZone       @relation(fields: [pointageId], references: [id], onDelete: Cascade)
+  auteur         UtilisateurAtelier @relation(fields: [auteurId], references: [id])
+
+  @@index([pointageId, createdAt])
+}
+
+model ConfigurationPointage {
+  id                      Int      @id @default(1)
+  seuilVerificationHeures Int      @default(12)
+  updatedAt               DateTime @updatedAt
 }
 
 model EnqueteSatisfaction {

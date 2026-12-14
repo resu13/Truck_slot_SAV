@@ -29,8 +29,9 @@ export interface AtelierRdv {
   dateDebut: string;
   dateFin: string;
   dureeMinutes: number;
+  kilometrageAuRdv: number | null;
   statut: string;
-  tokenAnnulation: string;
+  tokenAnnulation?: string;
   traveeId: string | null;
   mecanicienId: string | null;
   client: {

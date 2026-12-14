@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  ArrowLeft,
   Calendar,
   Check,
   Clock3,
@@ -17,7 +16,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { STATUTS_LABELS, TYPES_INTERVENTION_LABELS } from "@/lib/constants";
+import {
+  DELAI_MIN_RESERVATION_HEURES,
+  STATUTS_LABELS,
+  TYPES_INTERVENTION_LABELS,
+} from "@/lib/constants";
 import { annulerRdvClient, chargerCreneauxRdv, replanifierRdvClient } from "./actions";
 import { SatisfactionSurvey } from "./SatisfactionSurvey";
 import type { CreneauClient, RdvDetails } from "./types";
@@ -108,8 +111,15 @@ export default function GestionRdvClient({
 
   const dateDebut = new Date(rdv.dateDebut);
   const dateFin = new Date(rdv.dateFin);
-  const peutGerer = rdv.statut === "CONFIRME" && Date.now() < dateDebut.getTime();
-  const etapeActive = ETAPES.findIndex((etape) => etape.statut === rdv.statut);
+  const heuresAvantRdv = dateDebut.getTime() - Date.now();
+  const peutGerer =
+    rdv.statut === "CONFIRME" &&
+    heuresAvantRdv >= DELAI_MIN_RESERVATION_HEURES * 60 * 60 * 1000;
+  const statutProgression =
+    rdv.statut === "EN_COURS_ATELIER" || rdv.statut === "TERMINE_ATELIER"
+      ? "EN_COURS"
+      : rdv.statut;
+  const etapeActive = ETAPES.findIndex((etape) => etape.statut === statutProgression);
 
   async function handleAnnuler() {
     setActionEnCours("annulation");
@@ -142,13 +152,8 @@ export default function GestionRdvClient({
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] px-4 py-8 sm:py-10">
+    <div className="bg-[#f8fafc] px-4 py-8 sm:py-10">
       <div className="mx-auto max-w-3xl space-y-6">
-        <Link href="/" className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-[#1e3a5f]">
-          <ArrowLeft className="h-4 w-4" />
-          Accueil TruckSlot
-        </Link>
-
         <Card>
           <CardHeader className="border-b border-slate-100">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -182,7 +187,7 @@ export default function GestionRdvClient({
                 <ol className="grid grid-cols-5 gap-1">
                   {ETAPES.map((etape, index) => {
                     const complete = etapeActive >= index;
-                    const current = rdv.statut === etape.statut;
+                    const current = statutProgression === etape.statut;
                     return (
                       <li key={etape.statut} className="min-w-0 text-center">
                         <div className={`mx-auto flex h-8 w-8 items-center justify-center rounded-full border text-xs font-bold ${
@@ -374,7 +379,9 @@ export default function GestionRdvClient({
 
             {rdv.statut === "CONFIRME" && !peutGerer && (
               <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-                La date de début est passée : le report et l&apos;annulation en ligne ne sont plus disponibles. Contactez l&apos;atelier.
+                {dateDebut.getTime() <= Date.now()
+                  ? "La date de début est passée : le report et l’annulation en ligne ne sont plus disponibles. Contactez l’atelier."
+                  : `Le report et l’annulation sont disponibles jusqu’à ${DELAI_MIN_RESERVATION_HEURES} heures avant le rendez-vous. Contactez l’atelier pour toute modification tardive.`}
               </p>
             )}
 
@@ -390,10 +397,10 @@ export default function GestionRdvClient({
               </>
             )}
 
-            {rdv.statut === "CONFIRME" && (
+            {rdv.statut === "CONFIRME" && peutGerer && (
               <p className="flex items-center gap-2 text-xs text-slate-500">
                 <Clock3 className="h-4 w-4" />
-                Les modifications de créneau respectent un délai minimum de 2 heures.
+                Le report et l&apos;annulation sont possibles jusqu&apos;à {DELAI_MIN_RESERVATION_HEURES} heures avant le rendez-vous.
               </p>
             )}
           </CardContent>

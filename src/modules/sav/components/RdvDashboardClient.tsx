@@ -1,25 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarDays, ClipboardList, RefreshCw, Settings2, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarDays, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { KPICards } from "./components/KPICards";
-import { PlanningTimeline } from "./components/PlanningTimeline";
-import { FicheIntervention } from "./components/FicheIntervention";
-import { UrgenceForm } from "./components/UrgenceForm";
-import type { AtelierMecanicien, AtelierRdv, AtelierTravee } from "./types";
-import { LogoutButton } from "./LogoutButton";
-import { CompanyLogo } from "@/components/CompanyHeaderInfo";
-import {
-  ATELIER_ROLE_LABELS,
-  hasAtelierManagementAccess,
-  type AtelierRole,
-} from "@/lib/auth/atelier-role";
+import { KPICards } from "./KPICards";
+import { PlanningTimeline } from "./PlanningTimeline";
+import { FicheIntervention } from "./FicheIntervention";
+import { UrgenceForm } from "./UrgenceForm";
+import type { AtelierMecanicien, AtelierRdv, AtelierTravee } from "../types";
 
-type FiltreStatut = "TOUS" | "CONFIRME" | "ARRIVE" | "EN_COURS" | "PRET_RETRAIT" | "CLOTURE" | "ANNULE";
+type FiltreStatut = "TOUS" | "CONFIRME" | "ARRIVE" | "EN_COURS" | "EN_COURS_ATELIER" | "TERMINE_ATELIER" | "PRET_RETRAIT" | "CLOTURE" | "ANNULE";
 type FiltreContrat = "TOUS" | "GARANTIE_CONSTRUCTEUR" | "CONTRAT_SERVICECARE" | "HORS_GARANTIE";
 
 function getLocalDate(date: Date): string {
@@ -30,11 +23,15 @@ function getLocalDate(date: Date): string {
 }
 
 export default function AtelierDashboardPage({
-  userName,
-  userRole,
+  canManage,
+  canMarkArrival,
+  canCreateEmergency,
+  showHistoryShortcut,
 }: {
-  userName: string;
-  userRole: AtelierRole;
+  canManage: boolean;
+  canMarkArrival: boolean;
+  canCreateEmergency: boolean;
+  showHistoryShortcut: boolean;
 }) {
   const [date, setDate] = useState("");
   const [today, setToday] = useState("");
@@ -61,7 +58,7 @@ export default function AtelierDashboardPage({
     setLoading(true);
     setErreur(null);
     try {
-      const res = await fetch(`/api/atelier/rdv-jour?date=${encodeURIComponent(date)}`, { cache: "no-store" });
+      const res = await fetch(`/api/sav/rdv?date=${encodeURIComponent(date)}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Impossible de charger le planning.");
       setTravees(data.travees);
@@ -93,83 +90,35 @@ export default function AtelierDashboardPage({
   const dateAujourdhui = Boolean(date && date === today);
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] pb-24">
-      <header className="bg-[#1e3a5f] px-4 py-4 text-white shadow-sm">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link href="/" className="flex items-center gap-2 font-bold text-lg">
-              <CompanyLogo />
-              <span>TruckSlot · Planning Atelier MAN</span>
-            </Link>
-            <span className="hidden rounded bg-white/15 px-2 py-0.5 text-xs text-slate-200 sm:inline-block">
-              {userName} · {ATELIER_ROLE_LABELS[userRole]}
-            </span>
+    <div className="space-y-5 pb-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-slate-700">
+              {new Date(`${date}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+            </p>
+            <p className="text-xs text-slate-500">{rdvsFiltres.length} dossier(s) affiché(s)</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={dateAujourdhui ? "secondary" : "ghost"}
-              className={!dateAujourdhui ? "text-white hover:bg-white/10 hover:text-white" : ""}
-              onClick={() => setDate(today || getLocalDate(new Date()))}
-            >
+            <Button type="button" size="sm" variant={dateAujourdhui ? "default" : "outline"} onClick={() => setDate(today || getLocalDate(new Date()))}>
               Aujourd&apos;hui
             </Button>
-            <div className="flex items-center gap-1.5 rounded-lg bg-white/10 px-2 py-1">
-              <CalendarDays className="h-4 w-4 text-slate-200" />
-              <Input
-                type="date"
-                value={date}
-                onChange={(event) => setDate(event.target.value)}
-                aria-label="Date du planning"
-                className="h-8 w-auto border-none bg-transparent text-sm text-white focus-visible:ring-0"
-              />
+            <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1">
+              <CalendarDays className="h-4 w-4 text-slate-500" />
+              <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} aria-label="Date du planning" className="h-8 w-auto border-none bg-transparent text-sm focus-visible:ring-0" />
             </div>
-            <Button type="button" variant="secondary" size="sm" onClick={chargerPlanning} disabled={loading}>
+            <Button type="button" variant="outline" size="sm" onClick={chargerPlanning} disabled={loading}>
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               Actualiser
             </Button>
-            <Link href="/atelier/historique">
-              <Button type="button" variant="secondary" size="sm">
-                <ClipboardList className="h-4 w-4" />
-                Historique
-              </Button>
-            </Link>
-            {hasAtelierManagementAccess(userRole) && (
-              <>
-                <Link href="/atelier/enquetes">
-                  <Button type="button" variant="secondary" size="sm">Enquêtes</Button>
-                </Link>
-                <Link href="/atelier/parametres">
-                  <Button type="button" variant="secondary" size="sm">
-                    <Settings2 className="h-4 w-4" />
-                    Paramètres
-                  </Button>
-                </Link>
-              </>
+            {showHistoryShortcut && (
+              <Link href="/atelier/historique">
+                <Button type="button" variant="outline" size="sm">Historique</Button>
+              </Link>
             )}
-            <LogoutButton />
-            <Link href="/">
-              <Button type="button" variant="ghost" size="icon" aria-label="Retour accueil" className="text-white hover:bg-white/10 hover:text-white">
-                <ArrowLeft className="h-4 w-4" />
-              </Button>
-            </Link>
           </div>
         </div>
-      </header>
 
-      <main className="mx-auto max-w-[1500px] space-y-5 px-4 py-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.15em] text-slate-500">Pilotage après-vente poids lourds</p>
-            <h1 className="mt-1 text-2xl font-extrabold text-[#1e3a5f]">
-              Planning atelier · {new Date(`${date}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-            </h1>
-          </div>
-          <p className="text-sm text-slate-500">{rdvsFiltres.length} dossier(s) affiché(s)</p>
-        </div>
-
-        <KPICards rdvs={rdvs} travees={travees} date={date} />
+        <KPICards rdvs={rdvs} />
 
         <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
           <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-700">
@@ -209,6 +158,8 @@ export default function AtelierDashboardPage({
               <option value="CONFIRME">Confirmé</option>
               <option value="ARRIVE">Arrivé</option>
               <option value="EN_COURS">En cours</option>
+              <option value="EN_COURS_ATELIER">En cours atelier</option>
+              <option value="TERMINE_ATELIER">Terminé atelier</option>
               <option value="PRET_RETRAIT">Prêt au retrait</option>
               <option value="CLOTURE">Clôturé</option>
               <option value="ANNULE">Annulé</option>
@@ -235,7 +186,7 @@ export default function AtelierDashboardPage({
             }}
           />
         )}
-      </main>
+
 
       <FicheIntervention
         rdv={selectedRdv}
@@ -245,8 +196,10 @@ export default function AtelierDashboardPage({
         onOpenChange={setModalOpen}
         onStatutUpdated={chargerPlanning}
         onAffectationUpdated={chargerPlanning}
+        canManage={canManage}
+        canMarkArrival={canMarkArrival}
       />
-      <UrgenceForm onCreated={chargerPlanning} />
+      {canCreateEmergency && <UrgenceForm onCreated={chargerPlanning} />}
     </div>
   );
 }

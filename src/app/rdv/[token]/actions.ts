@@ -4,6 +4,7 @@ import { StatutRDV } from "@prisma/client";
 import { z } from "zod";
 import { getAvailableSlots } from "@/lib/scheduling-engine";
 import { prisma } from "@/lib/prisma";
+import { DELAI_MIN_RESERVATION_HEURES } from "@/lib/constants";
 import {
   enregistrerEnqueteSatisfaction,
   satisfactionAnswersSchema,
@@ -103,7 +104,10 @@ export async function chargerCreneauxRdv(
       },
     });
     if (!rdv) return { ok: false, error: "Dossier introuvable." };
-    if (rdv.statut !== StatutRDV.CONFIRME || Date.now() >= rdv.dateDebut.getTime()) {
+    if (
+      rdv.statut !== StatutRDV.CONFIRME ||
+      rdv.dateDebut.getTime() < Date.now() + DELAI_MIN_RESERVATION_HEURES * 60 * 60 * 1000
+    ) {
       return { ok: false, error: "Ce rendez-vous ne peut plus être modifié." };
     }
 
@@ -188,7 +192,10 @@ export async function annulerRdvClient(token: string): Promise<ActionResult<RdvD
       return { ok: false, error: "Dossier introuvable." };
     }
     if (error instanceof Error && error.message === "MODIFICATION_NON_AUTORISEE") {
-      return { ok: false, error: "L'annulation est possible uniquement avant le début d'un rendez-vous confirmé." };
+      return {
+        ok: false,
+        error: `L’annulation est possible uniquement pour un rendez-vous confirmé, au moins ${DELAI_MIN_RESERVATION_HEURES} heures avant son début.`,
+      };
     }
     if (error instanceof Error && "code" in error && error.code === "P2034") {
       return { ok: false, error: "Le rendez-vous vient d'être modifié. Rechargez la page et réessayez." };

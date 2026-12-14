@@ -1,5 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { getNotificationsMode } from "./mode";
+import { redactSecureRdvLinks } from "./redact-secure-links";
+
+function maskPhoneNumber(phone: string): string {
+  const suffix = phone.replace(/\D/g, "").slice(-2);
+  return suffix ? `***${suffix}` : "***";
+}
 
 export async function sendSMS(
   to: string,
@@ -11,7 +17,10 @@ export async function sendSMS(
 
   try {
     if (getNotificationsMode() === "mock") {
-      console.log(`📱 [${canal} SIMULÉ]`, { to, message });
+      console.log(`📱 [${canal} SIMULÉ]`, {
+        destinataire: maskPhoneNumber(to),
+        contenu: "expurgé",
+      });
     } else {
       const sid = process.env.TWILIO_ACCOUNT_SID;
       const token = process.env.TWILIO_AUTH_TOKEN;
@@ -57,7 +66,7 @@ export async function sendSMS(
       type: canal,
       destinataire: to,
       sujet: null,
-      corps: message,
+      corps: redactSecureRdvLinks(message),
       statut,
     },
   });

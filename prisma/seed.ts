@@ -34,6 +34,12 @@ async function main(): Promise<void> {
       password: process.env.ATELIER_RECEPTIONNAIRE_PASSWORD,
       role: RoleUtilisateurAtelier.RECEPTIONNAIRE,
     },
+    {
+      name: process.env.ATELIER_DG_NAME?.trim() || "Directeur général",
+      email: process.env.ATELIER_DG_EMAIL,
+      password: process.env.ATELIER_DG_PASSWORD,
+      role: RoleUtilisateurAtelier.DIRECTEUR_GENERAL,
+    },
   ];
 
   let created = 0;

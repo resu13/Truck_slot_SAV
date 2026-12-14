@@ -17,7 +17,8 @@ export const metadata: Metadata = {
   description:
     "Système de prise de rendez-vous en ligne et gestion de planning pour atelier SAV camions.",
   icons: {
-    icon: "/man-logo.webp",
+    icon: [{ url: "/icon-192.png?v=2", type: "image/png", sizes: "192x192" }],
+    apple: [{ url: "/apple-touch-icon.png?v=2", sizes: "180x180" }],
   },
 };
 

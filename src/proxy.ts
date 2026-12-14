@@ -5,10 +5,18 @@ import {
   type AtelierSession,
 } from "@/lib/auth/atelier-token";
 import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
+import { canConfigureSavWorkshop } from "@/modules/sav/services/permissions";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const isApi = pathname.startsWith("/api/atelier/");
+  const isApi = pathname.startsWith("/api/atelier/") || pathname.startsWith("/api/sav/");
+
+  if (
+    pathname === "/api/atelier/pointage/cron" ||
+    pathname === "/api/sav/pointage/cron"
+  ) {
+    return NextResponse.next();
+  }
 
   if (pathname === "/atelier/login") return NextResponse.next();
 
@@ -44,19 +52,26 @@ export async function proxy(request: NextRequest) {
     pathname === "/atelier/enquetes" ||
     pathname.startsWith("/atelier/enquetes/") ||
     pathname.startsWith("/api/atelier/enquetes/");
-  if ((isSettingsRoute || isEnquetesRoute) && !hasAtelierManagementAccess(session.role)) {
+  const isHistoriqueRoute =
+    pathname === "/atelier/historique" ||
+    pathname.startsWith("/atelier/historique/") ||
+    pathname.startsWith("/api/atelier/historique/");
+  const hasSectionAccess = isSettingsRoute
+    ? canConfigureSavWorkshop(session.role)
+    : hasAtelierManagementAccess(session.role);
+  if ((isSettingsRoute || isEnquetesRoute || isHistoriqueRoute) && !hasSectionAccess) {
     if (isApi || request.method !== "GET") {
       return NextResponse.json(
         { error: "Cette section est réservée aux responsables atelier." },
         { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }
-    return NextResponse.redirect(new URL("/atelier/planning", request.url));
+    return NextResponse.redirect(new URL("/sav/rdv", request.url));
   }
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/atelier/:path*", "/api/atelier/:path*"],
+  matcher: ["/atelier/:path*", "/api/atelier/:path*", "/sav/:path*", "/api/sav/:path*"],
 };
