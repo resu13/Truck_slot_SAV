@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense } from "react";
 import { UserRound } from "lucide-react";
 import { CompanyLogo } from "@/components/CompanyHeaderInfo";
 
@@ -11,8 +12,19 @@ const links = [
 ] as const;
 
 export function ClientPortalNavbar() {
-  const pathname = usePathname();
+  return (
+    <Suspense fallback={<NavbarContent pathname={null} />}>
+      <NavbarWithPathname />
+    </Suspense>
+  );
+}
 
+function NavbarWithPathname() {
+  const pathname = usePathname();
+  return <NavbarContent pathname={pathname} />;
+}
+
+function NavbarContent({ pathname }: { pathname: string | null }) {
   return (
     <header className="relative z-20 border-b border-blue-950/20 bg-[#1e3a5f] text-white shadow-sm print:hidden">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:py-4">
@@ -30,8 +42,8 @@ export function ClientPortalNavbar() {
           {links.map(({ href, label }) => {
             const isActive =
               pathname === href ||
-              pathname.startsWith(`${href}/`) ||
-              (href === "/suivi" && pathname.startsWith("/rdv/"));
+              Boolean(pathname?.startsWith(`${href}/`)) ||
+              (href === "/suivi" && Boolean(pathname?.startsWith("/rdv/")));
 
             return (
               <Link
