@@ -16,6 +16,7 @@ import {
   ACTIVE_POINTAGE_STATUSES,
   assertTraveeHasNoActivePointage,
   occupyingAppointments,
+  occupyingOrOverlappingAppointments,
   PLANNED_APPOINTMENT_STATUSES,
 } from "./workshop-occupancy";
 
@@ -406,10 +407,8 @@ export async function replanifierRendezVous(
     const conflict = await tx.rendezVous.findFirst({
       where: {
         id: { not: rdv.id },
-        statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-        dateDebut: { lt: params.dateFin },
-        dateFin: { gt: params.dateDebut },
         mecanicienId: params.mecanicienId,
+        ...occupyingOrOverlappingAppointments(params.dateDebut, params.dateFin),
       },
     });
     if (conflict) throw new Error("CONFLIT_REPLANIFICATION");

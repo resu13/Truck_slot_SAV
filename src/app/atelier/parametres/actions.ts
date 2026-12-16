@@ -1,10 +1,11 @@
 "use server";
 
-import { Prisma, Specialite, StatutRDV } from "@prisma/client";
+import { Prisma, Specialite } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
+import { ACTIVE_POINTAGE_STATUSES, activeOrFutureAppointments, occupyingOrOverlappingAppointments } from "@/lib/workshop-occupancy";
 import { canConfigureSavWorkshop } from "@/modules/sav/services/permissions";
 
 export type SettingsActionResult = { ok: true; message: string } | { ok: false; error: string };
@@ -80,15 +81,17 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
     const { id, ...values } = parsed.data;
     await prisma.$transaction(async (tx) => {
       if (id && !values.estActive) {
-        const rdvActif = await tx.rendezVous.findFirst({
-          where: {
-            traveeId: id,
-            statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-            dateFin: { gt: new Date() },
-          },
-          select: { id: true },
-        });
-        if (rdvActif) throw new Error("TRAVEE_OCCUPEE");
+        const [rdvActif, pointageActif] = await Promise.all([
+          tx.rendezVous.findFirst({
+            where: { traveeId: id, ...activeOrFutureAppointments(new Date()) },
+            select: { id: true },
+          }),
+          tx.pointageZone.findFirst({
+            where: { zone: { traveeId: id }, statut: { in: [...ACTIVE_POINTAGE_STATUSES] } },
+            select: { id: true },
+          }),
+        ]);
+        if (rdvActif || pointageActif) throw new Error("TRAVEE_OCCUPEE");
       }
       if (id && (!values.estActive || !values.accepteAttele)) {
         const report = await tx.reportPlanning.findFirst({
@@ -113,7 +116,7 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
     return { ok: true, message: "Travée enregistrée." };
   } catch (error) {
     if (error instanceof Error && error.message === "TRAVEE_OCCUPEE") {
-      return { ok: false, error: "Impossible de désactiver cette travée : un rendez-vous futur lui est affecté." };
+      return { ok: false, error: "Impossible de modifier cette travée : elle est occupée ou réservée." };
     }
     return handlePrismaError(error);
   }
@@ -138,8 +141,7 @@ export async function saveMecanicien(data: FormData): Promise<SettingsActionResu
         const rdvActif = await tx.rendezVous.findFirst({
           where: {
             mecanicienId: id,
-            statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-            dateFin: { gt: new Date() },
+            ...activeOrFutureAppointments(new Date()),
           },
           select: { id: true },
         });
@@ -158,7 +160,7 @@ export async function saveMecanicien(data: FormData): Promise<SettingsActionResu
     return { ok: true, message: "Ressource technique enregistrée." };
   } catch (error) {
     if (error instanceof Error && error.message === "MECANICIEN_OCCUPE") {
-      return { ok: false, error: "Impossible de désactiver cette ressource : un rendez-vous futur lui est affecté." };
+      return { ok: false, error: "Impossible de désactiver cette ressource : elle est occupée ou réservée." };
     }
     return handlePrismaError(error);
   }
@@ -200,9 +202,7 @@ export async function createIndisponibilite(data: FormData): Promise<SettingsAct
         tx.rendezVous.findFirst({
           where: {
             mecanicienId: mecanicien.id,
-            statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-            dateDebut: { lt: dateFin },
-            dateFin: { gt: dateDebut },
+            ...occupyingOrOverlappingAppointments(dateDebut, dateFin),
           },
           select: { id: true },
         }),

@@ -27,7 +27,7 @@ Module._resolveFilename = function (request, ...args) {
 const { PATCH: changerStatut } = await import("../src/modules/sav/actions/appointment-status.ts");
 Module._resolveFilename = resolveFilename;
 const { createAtelierToken } = await import("../src/lib/auth/atelier-token.ts");
-const { reserverCreneauDansTransaction } = await import("../src/lib/scheduling-engine.ts");
+const { getAvailableSlots, replanifierRendezVous, reserverCreneauDansTransaction } = await import("../src/lib/scheduling-engine.ts");
 const { DUREES_INTERVENTION } = await import("../src/lib/constants.ts");
 const { Prisma } = await import("@prisma/client");
 
@@ -240,6 +240,133 @@ test("un pointage encore ouvert bloque le technicien même après la fin du cré
   await prisma.rendezVous.update({ where: { id: other.id }, data: { statut: "CLOTURE" } });
   await exit(pointageId);
   assert.equal((await reserve(freeBay.id, trucks[1].id, dedicatedMechanic.id)).mecanicienId, dedicatedMechanic.id);
+});
+
+test("replanification : intervention dépassée, pointage ouvert et ressources du dossier", async () => {
+  const occupiedBay = await prisma.travee.create({ data: { nom: `replanification-occupee-${suffix}` } });
+  const freeBay = await prisma.travee.create({ data: { nom: `replanification-libre-${suffix}` } });
+  const occupiedMechanic = await prisma.mecanicien.create({ data: { nom: `replanification-occupe-${suffix}` } });
+  const freeMechanic = await prisma.mecanicien.create({ data: { nom: `replanification-libre-${suffix}` } });
+  const place = await zone("replanification", occupiedBay.id);
+  const now = Date.now();
+  const active = await prisma.rendezVous.create({ data: {
+    numeroTicket: `replanification-actif-${suffix}`, clientId: client.id, camionId: trucks[0].id,
+    traveeId: occupiedBay.id, mecanicienId: occupiedMechanic.id,
+    typeIntervention: "DIAGNOSTIC", descriptionPanne: "Test", statut: "EN_COURS",
+    dateDebut: new Date(now - 7_200_000), dateFin: new Date(now - 3_600_000), dureeMinutes: 60,
+  } });
+  const { start, end } = futureSlot();
+  const appointment = await prisma.rendezVous.create({ data: {
+    numeroTicket: `replanification-cible-${suffix}`, clientId: client.id, camionId: trucks[1].id,
+    traveeId: freeBay.id, mecanicienId: freeMechanic.id,
+    typeIntervention: "DIAGNOSTIC", descriptionPanne: "Test", statut: "CONFIRME",
+    dateDebut: start, dateFin: end, dureeMinutes: 60,
+  } });
+  const slot = {
+    dateDebut: start, dateFin: end, traveeId: freeBay.id,
+    mecanicienId: occupiedMechanic.id, dureeMinutes: 60,
+  };
+  await assert.rejects(replanifierRendezVous(appointment.tokenAnnulation, slot), /CONFLIT_REPLANIFICATION/);
+  const slots = await getAvailableSlots({
+    date: start, typeIntervention: "DIAGNOSTIC", configurationArrivee: "SOLO",
+    excludeRendezVousId: appointment.id,
+  });
+  assert.ok(slots.length > 0);
+  assert.ok(slots.every((item) => item.mecanicienId !== occupiedMechanic.id));
+
+  const started = await pointage({ action: "ENTRER", rendezVousId: active.id, zoneId: place.id, estimationMin: 1 });
+  assert.equal(started.status, 200);
+  const pointageId = (await started.json()).pointage.id;
+  await prisma.rendezVous.update({ where: { id: active.id }, data: { statut: "TERMINE_ATELIER" } });
+  await assert.rejects(replanifierRendezVous(appointment.tokenAnnulation, slot), /CONFLIT_REPLANIFICATION/);
+  assert.equal((await prisma.rendezVous.findUniqueOrThrow({ where: { id: appointment.id } })).mecanicienId, freeMechanic.id);
+
+  const absence = await prisma.indisponibiliteMecanicien.create({ data: {
+    mecanicienId: freeMechanic.id, dateDebut: start, dateFin: end, motif: "Test",
+  } });
+  await assert.rejects(replanifierRendezVous(appointment.tokenAnnulation, { ...slot, mecanicienId: freeMechanic.id }), /RESSOURCE_INDISPONIBLE/);
+  await prisma.indisponibiliteMecanicien.delete({ where: { id: absence.id } });
+  const otherReport = await prisma.reportPlanning.create({ data: {
+    sourceKey: `autre-replanification-${suffix}`, camionId: trucks[2].id, mecanicienId: freeMechanic.id,
+    dateDebut: start, dateFin: end, statut: "RESERVE", motif: "Test",
+  } });
+  await assert.rejects(replanifierRendezVous(appointment.tokenAnnulation, { ...slot, mecanicienId: freeMechanic.id }), /EMPLACEMENT_OCCUPE/);
+  await prisma.reportPlanning.delete({ where: { id: otherReport.id } });
+
+  const ownReport = await prisma.reportPlanning.create({ data: {
+    sourceKey: `rdv:${appointment.id}`, rendezVousId: appointment.id, camionId: trucks[1].id,
+    traveeId: freeBay.id, mecanicienId: freeMechanic.id,
+    dateDebut: start, dateFin: end, statut: "RESERVE", motif: "Test",
+  } });
+  const moved = await replanifierRendezVous(appointment.tokenAnnulation, { ...slot, mecanicienId: freeMechanic.id });
+  assert.equal(moved.mecanicienId, freeMechanic.id);
+
+  await prisma.reportPlanning.delete({ where: { id: ownReport.id } });
+  await exit(pointageId);
+  const reassigned = await replanifierRendezVous(appointment.tokenAnnulation, slot);
+  assert.equal(reassigned.mecanicienId, occupiedMechanic.id);
+  await prisma.rendezVous.update({ where: { id: appointment.id }, data: { statut: "CLOTURE" } });
+});
+
+test("désactivation et absence refusées pour une ressource encore occupée après le créneau", async () => {
+  const require = createRequire(import.meta.url);
+  const nextHeaders = require("next/headers");
+  const nextCache = require("next/cache");
+  const originalCookies = nextHeaders.cookies;
+  const originalRevalidate = nextCache.revalidatePath;
+  nextHeaders.cookies = async () => ({ get: () => ({ value: token }) });
+  nextCache.revalidatePath = () => {};
+  try {
+    const { saveTravee, saveMecanicien, createIndisponibilite } = await import("../src/app/atelier/parametres/actions.ts");
+    const bay = await prisma.travee.create({ data: { nom: `desactivation-${suffix}` } });
+    const tech = await prisma.mecanicien.create({ data: { nom: `desactivation-${suffix}` } });
+    const place = await zone("desactivation", bay.id);
+    const now = Date.now();
+    const rdv = await prisma.rendezVous.create({ data: {
+      numeroTicket: `desactivation-${suffix}`, clientId: client.id, camionId: trucks[0].id,
+      traveeId: bay.id, mecanicienId: tech.id, typeIntervention: "DIAGNOSTIC", descriptionPanne: "Test",
+      statut: "EN_COURS", dateDebut: new Date(now - 7_200_000),
+      dateFin: new Date(now - 3_600_000), dureeMinutes: 60,
+    } });
+    const bayForm = new FormData();
+    bayForm.set("id", bay.id);
+    bayForm.set("nom", bay.nom);
+    const mechanicForm = new FormData();
+    mechanicForm.set("id", tech.id);
+    mechanicForm.set("nom", tech.nom);
+    mechanicForm.set("specialite", tech.specialite);
+    const absenceForm = new FormData();
+    const { start, end } = futureSlot();
+    absenceForm.set("mecanicienId", tech.id);
+    absenceForm.set("dateDebut", start.toISOString());
+    absenceForm.set("dateFin", end.toISOString());
+    absenceForm.set("motif", "Test");
+    assert.equal((await saveTravee(bayForm)).ok, false);
+    assert.equal((await saveMecanicien(mechanicForm)).ok, false);
+    assert.equal((await createIndisponibilite(absenceForm)).ok, false);
+
+    const session = await prisma.pointageZone.create({ data: {
+      rendezVousId: rdv.id, camionId: trucks[0].id, zoneId: place.id, utilisateurEntreeId: user.id,
+      typeIntervention: "DIAGNOSTIC", estimationInitialeMin: 1, estimationCouranteMin: 1,
+    } });
+    await prisma.rendezVous.update({ where: { id: rdv.id }, data: { statut: "TERMINE_ATELIER" } });
+    assert.equal((await saveTravee(bayForm)).ok, false);
+    assert.equal((await saveMecanicien(mechanicForm)).ok, false);
+    assert.equal((await createIndisponibilite(absenceForm)).ok, false);
+
+    await prisma.pointageZone.update({ where: { id: session.id }, data: { statut: "CLOTURE", sortieAt: new Date() } });
+    const standalone = await prisma.pointageZone.create({ data: {
+      camionId: trucks[1].id, zoneId: place.id, utilisateurEntreeId: user.id,
+      typeIntervention: "DIAGNOSTIC", estimationInitialeMin: 1, estimationCouranteMin: 1,
+    } });
+    assert.equal((await saveTravee(bayForm)).ok, false);
+    await prisma.pointageZone.update({ where: { id: standalone.id }, data: { statut: "CLOTURE", sortieAt: new Date() } });
+    assert.equal((await saveTravee(bayForm)).ok, true);
+    assert.equal((await saveMecanicien(mechanicForm)).ok, true);
+  } finally {
+    nextHeaders.cookies = originalCookies;
+    nextCache.revalidatePath = originalRevalidate;
+  }
 });
 
 test("un rendez-vous futur déjà réservé ne bloque pas une entrée immédiate", async () => {

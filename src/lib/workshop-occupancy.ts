@@ -4,16 +4,44 @@ export const ACTIVE_POINTAGE_STATUSES = ["EN_COURS", "A_VERIFIER"] as const;
 export const ACTIVE_INTERVENTION_STATUSES: StatutRDV[] = [StatutRDV.EN_COURS, StatutRDV.EN_COURS_ATELIER];
 export const PLANNED_APPOINTMENT_STATUSES: StatutRDV[] = [StatutRDV.CONFIRME, StatutRDV.ARRIVE];
 
+function activeAppointmentConditions(): Prisma.RendezVousWhereInput[] {
+  return [
+    { statut: { in: ACTIVE_INTERVENTION_STATUSES } },
+    { pointagesZone: { some: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] } } } },
+  ];
+}
+
 export function occupyingAppointments(start: Date, end: Date): Prisma.RendezVousWhereInput {
   return {
     OR: [
-      { statut: { in: ACTIVE_INTERVENTION_STATUSES } },
-      { pointagesZone: { some: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] } } } },
+      ...activeAppointmentConditions(),
       {
         statut: { in: PLANNED_APPOINTMENT_STATUSES },
         dateDebut: { lt: end },
         dateFin: { gt: start },
       },
+    ],
+  };
+}
+
+export function occupyingOrOverlappingAppointments(start: Date, end: Date): Prisma.RendezVousWhereInput {
+  return {
+    OR: [
+      occupyingAppointments(start, end),
+      {
+        statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
+        dateDebut: { lt: end },
+        dateFin: { gt: start },
+      },
+    ],
+  };
+}
+
+export function activeOrFutureAppointments(now: Date): Prisma.RendezVousWhereInput {
+  return {
+    OR: [
+      ...activeAppointmentConditions(),
+      { statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] }, dateFin: { gt: now } },
     ],
   };
 }
