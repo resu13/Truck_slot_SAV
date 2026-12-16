@@ -1,5 +1,5 @@
 import type { AtelierRole } from "@/lib/auth/atelier-role";
-export type { AtelierMecanicien, AtelierRdv, AtelierTravee } from "./workshop";
+export type { AtelierMecanicien, AtelierRdv, AtelierTravee, AtelierReport, AtelierPointageActif } from "./workshop";
 
 export type SavSection = "rdv" | "pointage" | "directeur" | "dg";
 

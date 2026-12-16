@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,9 @@ import { KPICards } from "./KPICards";
 import { PlanningTimeline } from "./PlanningTimeline";
 import { FicheIntervention } from "./FicheIntervention";
 import { UrgenceForm } from "./UrgenceForm";
-import type { AtelierMecanicien, AtelierRdv, AtelierTravee } from "../types";
+import { DepassementsPlanning } from "./DepassementsPlanning";
+import { pointagesVisiblesSurDate } from "../services/planning-en-cours";
+import type { AtelierMecanicien, AtelierRdv, AtelierReport, AtelierTravee, AtelierPointageActif } from "../types";
 
 type FiltreStatut = "TOUS" | "CONFIRME" | "ARRIVE" | "EN_COURS" | "EN_COURS_ATELIER" | "TERMINE_ATELIER" | "PRET_RETRAIT" | "CLOTURE" | "ANNULE";
 type FiltreContrat = "TOUS" | "GARANTIE_CONSTRUCTEUR" | "CONTRAT_SERVICECARE" | "HORS_GARANTIE";
@@ -38,6 +40,9 @@ export default function AtelierDashboardPage({
   const [travees, setTravees] = useState<AtelierTravee[]>([]);
   const [mecaniciens, setMecaniciens] = useState<AtelierMecanicien[]>([]);
   const [rdvs, setRdvs] = useState<AtelierRdv[]>([]);
+  const [reports, setReports] = useState<AtelierReport[]>([]);
+  const [pointagesActifs, setPointagesActifs] = useState<AtelierPointageActif[]>([]);
+  const [maintenant, setMaintenant] = useState(0);
   const [loading, setLoading] = useState(true);
   const [erreur, setErreur] = useState<string | null>(null);
   const [selectedRdv, setSelectedRdv] = useState<AtelierRdv | null>(null);
@@ -46,11 +51,20 @@ export default function AtelierDashboardPage({
   const [urgencesOnly, setUrgencesOnly] = useState(false);
   const [contrat, setContrat] = useState<FiltreContrat>("TOUS");
   const [statut, setStatut] = useState<FiltreStatut>("TOUS");
+  const lastSync = useRef(0);
+  const syncInProgress = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     const localToday = getLocalDate(new Date());
     setToday(localToday);
     setDate((current) => current || localToday);
+    setMaintenant(Date.now());
+    const timer = setInterval(() => {
+      const current = new Date();
+      setMaintenant(current.getTime());
+      setToday(getLocalDate(current));
+    }, 1000);
+    return () => clearInterval(timer);
   }, []);
 
   const chargerPlanning = useCallback(async () => {
@@ -58,21 +72,40 @@ export default function AtelierDashboardPage({
     setLoading(true);
     setErreur(null);
     try {
+      if (canManage && Date.now() - lastSync.current >= 15 * 60_000) {
+        if (!syncInProgress.current) {
+          syncInProgress.current = (async () => {
+            const response = await fetch("/api/sav/rdv", { method: "POST" });
+            if (!response.ok) {
+              const data = await response.json();
+              throw new Error(data.error ?? "Impossible de synchroniser les suites du planning.");
+            }
+            lastSync.current = Date.now();
+          })().finally(() => { syncInProgress.current = null; });
+        }
+        await syncInProgress.current;
+      }
       const res = await fetch(`/api/sav/rdv?date=${encodeURIComponent(date)}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Impossible de charger le planning.");
       setTravees(data.travees);
       setMecaniciens(data.mecaniciens);
       setRdvs(data.rdvs);
+      setReports(data.reports);
+      setPointagesActifs(data.pointagesActifs);
       setSelectedRdv((previous) =>
-        previous ? (data.rdvs.find((rdv: AtelierRdv) => rdv.id === previous.id) ?? previous) : null
+        previous ? (
+          data.rdvs.find((rdv: AtelierRdv) => rdv.id === previous.id) ??
+          data.reports.find((report: AtelierReport) => report.rendezVous?.id === previous.id)?.rendezVous ??
+          previous
+        ) : null
       );
     } catch (error) {
       setErreur(error instanceof Error ? error.message : "Erreur lors du chargement du planning.");
     } finally {
       setLoading(false);
     }
-  }, [date]);
+  }, [date, canManage]);
 
   useEffect(() => {
     chargerPlanning();
@@ -81,11 +114,28 @@ export default function AtelierDashboardPage({
   }, [chargerPlanning]);
 
   const rdvsFiltres = useMemo(() => rdvs.filter((rdv) => (
+    !reports.some((report) => report.rendezVous?.id === rdv.id) &&
     (configuration === "TOUS" || rdv.configurationArrivee === configuration) &&
     (!urgencesOnly || rdv.typeIntervention === "URGENCE") &&
     (contrat === "TOUS" || rdv.client.typeContrat === contrat) &&
     (statut === "TOUS" || rdv.statut === statut)
-  )), [rdvs, configuration, urgencesOnly, contrat, statut]);
+  )), [rdvs, reports, configuration, urgencesOnly, contrat, statut]);
+  const reportsFiltres = useMemo(() => reports.filter((report) => {
+    const config = report.rendezVous?.configurationArrivee ?? report.camion.longueurType;
+    const type = report.rendezVous?.typeIntervention ?? report.pointage?.typeIntervention;
+    const reportStatut = report.rendezVous?.statut ?? "EN_COURS_ATELIER";
+    return (configuration === "TOUS" || config === configuration) &&
+      (!urgencesOnly || type === "URGENCE") &&
+      (contrat === "TOUS" || report.camion.client.typeContrat === contrat) &&
+      (statut === "TOUS" || reportStatut === statut);
+  }), [reports, configuration, urgencesOnly, contrat, statut]);
+  const pointagesVisibles = pointagesVisiblesSurDate(pointagesActifs, reports, date, today);
+  const pointagesFiltres = pointagesVisibles.filter((pointage) =>
+    (configuration === "TOUS" || (pointage.rendezVous?.configurationArrivee ?? pointage.camion.longueurType) === configuration) &&
+    (!urgencesOnly || (pointage.rendezVous?.typeIntervention ?? pointage.typeIntervention) === "URGENCE") &&
+    (contrat === "TOUS" || pointage.camion.client.typeContrat === contrat) &&
+    (statut === "TOUS" || (pointage.rendezVous?.statut ?? "EN_COURS_ATELIER") === statut)
+  );
 
   const dateAujourdhui = Boolean(date && date === today);
 
@@ -96,7 +146,7 @@ export default function AtelierDashboardPage({
             <p className="text-sm font-bold text-slate-700">
               {new Date(`${date}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             </p>
-            <p className="text-xs text-slate-500">{rdvsFiltres.length} dossier(s) affiché(s)</p>
+            <p className="text-xs text-slate-500">{rdvsFiltres.length} dossier(s) et {reportsFiltres.length} suite(s) affiché(s)</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant={dateAujourdhui ? "default" : "outline"} onClick={() => setDate(today || getLocalDate(new Date()))}>
@@ -118,7 +168,7 @@ export default function AtelierDashboardPage({
           </div>
         </div>
 
-        <KPICards rdvs={rdvs} />
+        <KPICards rdvs={rdvs} reports={reports} pointages={pointagesVisibles} />
 
         <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
           <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-700">
@@ -173,12 +223,17 @@ export default function AtelierDashboardPage({
           </div>
         )}
 
+        <DepassementsPlanning pointages={pointagesFiltres} maintenant={maintenant} />
+
         {loading && rdvs.length === 0 ? (
           <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-slate-500">Chargement du planning atelier…</div>
         ) : (
           <PlanningTimeline
             travees={travees}
             rdvs={rdvsFiltres}
+            reports={reportsFiltres}
+            pointagesActifs={dateAujourdhui ? pointagesFiltres : []}
+            maintenant={maintenant}
             selectedDate={date}
             onSelectRdv={(rdv) => {
               setSelectedRdv(rdv);
@@ -192,6 +247,7 @@ export default function AtelierDashboardPage({
         rdv={selectedRdv}
         open={modalOpen}
         mecaniciens={mecaniciens}
+        travees={travees}
         rdvs={rdvs}
         onOpenChange={setModalOpen}
         onStatutUpdated={chargerPlanning}

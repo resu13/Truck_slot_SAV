@@ -1,5 +1,6 @@
 import { connection, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { reserverReportsPlanning } from "@/lib/planning-reports";
 
 export async function POST(request: NextRequest) {
   await connection();
@@ -23,9 +24,10 @@ export async function POST(request: NextRequest) {
       where: { statut: "EN_COURS", entreeAt: { lt: seuil } },
       data: { statut: "A_VERIFIER" },
     });
-    return NextResponse.json({ verifies: result.count, seuilHeures: config.seuilVerificationHeures });
+    const reports = await reserverReportsPlanning();
+    return NextResponse.json({ verifies: result.count, seuilHeures: config.seuilVerificationHeures, reports });
   } catch (error) {
     console.error("Erreur POST /api/sav/pointage/cron:", error);
-    return NextResponse.json({ error: "Impossible de vérifier les pointages ouverts." }, { status: 500 });
+    return NextResponse.json({ error: "Impossible de vérifier les pointages ou de synchroniser les reports." }, { status: 500 });
   }
 }

@@ -1,10 +1,49 @@
 import { connection, NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { reserverReportsPlanning } from "@/lib/planning-reports";
+import { ACTIVE_POINTAGE_STATUSES } from "@/lib/workshop-occupancy";
 import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 import {
   canAccessSavSection,
   canManageSavAppointments,
 } from "@/modules/sav/services/permissions";
+
+const rdvSelect = {
+  id: true, numeroTicket: true, numeroBonCommande: true, typeIntervention: true,
+  descriptionPanne: true, configurationArrivee: true, dateDebut: true, dateFin: true,
+  dureeMinutes: true, statut: true, tokenAnnulation: true, kilometrageAuRdv: true,
+  traveeId: true, mecanicienId: true,
+  client: { select: {
+    id: true, raisonSociale: true, ice: true, gestionnaireNom: true, gestionnaireEmail: true,
+    gestionnaireTel: true, chauffeurNom: true, chauffeurTel: true, typeContrat: true,
+  } },
+  camion: { select: { id: true, immatriculation: true, marque: true, modele: true, vin: true, kilometrage: true } },
+  travee: { select: { id: true, nom: true, accepteAttele: true, estActive: true } },
+  mecanicien: { select: { id: true, nom: true, specialite: true, estActif: true, estDisponible: true } },
+} satisfies Prisma.RendezVousSelect;
+
+export async function POST(request: NextRequest) {
+  await connection();
+  try {
+    const auth = await getAtelierApiUser(request);
+    if (!auth.user) return auth.response;
+    if (!canManageSavAppointments(auth.user.role)) {
+      return NextResponse.json({ error: "Synchronisation réservée aux responsables et à l'accueil." }, { status: 403 });
+    }
+
+    try {
+      await reserverReportsPlanning();
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
+      await reserverReportsPlanning();
+    }
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Erreur de synchronisation des suites du planning:", error);
+    return NextResponse.json({ error: "Impossible de synchroniser les suites du planning." }, { status: 503 });
+  }
+}
 
 export async function GET(request: NextRequest) {
   await connection();
@@ -32,7 +71,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Date invalide." }, { status: 400 });
     }
 
-    const [travees, rdvs, mecaniciens] = await Promise.all([
+    const [travees, rdvs, mecaniciens, reports, pointagesActifs] = await Promise.all([
       prisma.travee.findMany({
         where: { estActive: true },
         orderBy: { nom: "asc" },
@@ -43,57 +82,7 @@ export async function GET(request: NextRequest) {
           dateDebut: { lt: lendemain },
           dateFin: { gt: debutJour },
         },
-        select: {
-          id: true,
-          numeroTicket: true,
-          numeroBonCommande: true,
-          typeIntervention: true,
-          descriptionPanne: true,
-          configurationArrivee: true,
-          dateDebut: true,
-          dateFin: true,
-          dureeMinutes: true,
-          statut: true,
-          tokenAnnulation: true,
-          kilometrageAuRdv: true,
-          traveeId: true,
-          mecanicienId: true,
-          client: {
-            select: {
-              id: true,
-              raisonSociale: true,
-              ice: true,
-              gestionnaireNom: true,
-              gestionnaireEmail: true,
-              gestionnaireTel: true,
-              chauffeurNom: true,
-              chauffeurTel: true,
-              typeContrat: true,
-            },
-          },
-          camion: {
-            select: {
-              id: true,
-              immatriculation: true,
-              marque: true,
-              modele: true,
-              vin: true,
-              kilometrage: true,
-            },
-          },
-          travee: {
-            select: { id: true, nom: true, accepteAttele: true, estActive: true },
-          },
-          mecanicien: {
-            select: {
-              id: true,
-              nom: true,
-              specialite: true,
-              estActif: true,
-              estDisponible: true,
-            },
-          },
-        },
+        select: rdvSelect,
         orderBy: { dateDebut: "asc" },
       }),
       prisma.mecanicien.findMany({
@@ -111,13 +100,51 @@ export async function GET(request: NextRequest) {
           },
         },
       }),
+      prisma.reportPlanning.findMany({
+        where: { statut: { not: "ANNULE" }, dateDebut: { lt: lendemain }, dateFin: { gt: debutJour } },
+        include: {
+          rendezVous: { select: rdvSelect },
+          camion: { select: {
+            id: true, immatriculation: true, marque: true, modele: true, longueurType: true,
+            client: { select: { raisonSociale: true, typeContrat: true } },
+          } },
+          zone: { select: { id: true, nom: true, type: true } },
+          mecanicien: { select: { id: true, nom: true } },
+          pointage: { select: { typeIntervention: true } },
+        },
+        orderBy: { dateDebut: "asc" },
+      }),
+      dateParam >= formatDateLocale(new Date())
+        ? prisma.pointageZone.findMany({
+            where: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] } },
+            select: {
+              id: true, rendezVousId: true, camionId: true, entreeAt: true, estimationCouranteMin: true, typeIntervention: true,
+              zone: { select: { nom: true, type: true, traveeId: true } },
+              camion: { select: {
+                immatriculation: true, longueurType: true,
+                client: { select: { typeContrat: true } },
+              } },
+              rendezVous: { select: {
+                numeroTicket: true, configurationArrivee: true, statut: true, typeIntervention: true,
+              } },
+            },
+            orderBy: { entreeAt: "asc" },
+          })
+        : Promise.resolve([]),
     ]);
 
     const responseRdvs = canManageSavAppointments(auth.user.role)
       ? rdvs
       : rdvs.map(({ tokenAnnulation: _tokenAnnulation, ...rdv }) => rdv);
 
-    return NextResponse.json({ travees, rdvs: responseRdvs, mecaniciens });
+    const responseReports = canManageSavAppointments(auth.user.role)
+      ? reports
+      : reports.map((report) => {
+          if (!report.rendezVous) return report;
+          const { tokenAnnulation: _tokenAnnulation, ...rdv } = report.rendezVous;
+          return { ...report, rendezVous: rdv };
+        });
+    return NextResponse.json({ travees, rdvs: responseRdvs, mecaniciens, reports: responseReports, pointagesActifs });
   } catch (error) {
     console.error("Erreur GET /api/sav/rdv:", error);
     return NextResponse.json(

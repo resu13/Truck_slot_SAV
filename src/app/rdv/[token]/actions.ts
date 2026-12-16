@@ -164,6 +164,9 @@ export async function replanifierRdvClient(
     if (error instanceof Error && error.message === "RDV_INCONNU") {
       return { ok: false, error: "Dossier introuvable." };
     }
+    if (error instanceof Error && error.message === "EMPLACEMENT_OCCUPE") {
+      return { ok: false, error: "Cet emplacement est déjà occupé. Choisissez une autre disponibilité." };
+    }
     if (error instanceof Error && [
       "MODIFICATION_NON_AUTORISEE",
       "RESSOURCE_INDISPONIBLE",

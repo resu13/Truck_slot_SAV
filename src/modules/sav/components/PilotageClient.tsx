@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { AtelierRole } from "@/lib/auth/atelier-role";
+import { pointageColor } from "@/modules/sav/services/pointage-progress";
 
 type Active = {
   id: string; camionId: string; zone: { id: string; nom: string; type: string };
@@ -106,13 +107,14 @@ export default function PilotageClient({ userRole, canRegulate }: { userRole: At
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 p-4"><div><h2 className="font-bold text-slate-900">Camions par travée, poste et fosse</h2><p className="text-xs text-slate-500">Valeurs réelles en continu</p></div><Link href="/sav/pointage"><Button variant="outline">Ouvrir pointage</Button></Link></div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1000px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Camion / RDV</th><th className="p-3">Zone</th><th className="p-3">Prévu RDV</th><th className="p-3">Estimé tech.</th><th className="p-3">Réel / progression</th><th className="p-3">Restitution</th><th className="p-3">Action</th></tr></thead>
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Camion / RDV</th><th className="p-3">Zone</th><th className="p-3">Prévu RDV</th><th className="p-3">Estimé atelier</th><th className="p-3">Réel / progression</th><th className="p-3">Restitution</th><th className="p-3">Action</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {sessions.map((entry) => {
                 const elapsed = minutesElapsed(entry.entreeAt, now);
                 const rawProgress = Math.round(elapsed / entry.estimationCouranteMin * 100);
                 const progress = Math.min(100, rawProgress);
-                const color = rawProgress > 100 ? "bg-red-600" : rawProgress > 80 ? "bg-orange-500" : "bg-green-600";
+                const progressColor = pointageColor(elapsed, entry.estimationCouranteMin);
+                const color = progressColor === "red" ? "bg-red-600" : progressColor === "orange" ? "bg-orange-500" : "bg-green-600";
                 const correction = corrections[entry.id] ?? { champ: "entreeAt", valeur: localDateTime(entry.entreeAt), motif: "" };
                 return <Fragment key={entry.id}><tr className={entry.statut === "A_VERIFIER" ? "bg-amber-50" : ""}>
                   <td className="p-3"><strong>{entry.camion.immatriculation}</strong><p className="text-xs text-slate-500">{entry.camion.marque} {entry.camion.modele} · {entry.rendezVous?.numeroTicket ?? "Urgence"}</p><p className="text-xs text-slate-500">{entry.camion.client.raisonSociale}</p></td>

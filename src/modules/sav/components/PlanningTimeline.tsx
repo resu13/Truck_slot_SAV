@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { STATUTS_COULEURS, STATUTS_LABELS, TYPES_INTERVENTION_LABELS } from "@/lib/constants";
-import type { AtelierRdv, AtelierTravee } from "../types";
+import { getWorkshopHours } from "@/lib/workshop-hours";
+import type { AtelierRdv, AtelierReport, AtelierTravee, AtelierPointageActif } from "../types";
 
 function getLocalDate(date: Date): string {
   const year = date.getFullYear();
@@ -22,19 +23,25 @@ function getContractLabel(type: string): string {
 export function PlanningTimeline({
   travees,
   rdvs,
+  reports,
+  pointagesActifs,
+  maintenant,
   selectedDate,
   onSelectRdv,
 }: {
   travees: AtelierTravee[];
   rdvs: AtelierRdv[];
+  reports: AtelierReport[];
+  pointagesActifs: AtelierPointageActif[];
+  maintenant: number;
   selectedDate: string;
   onSelectRdv: (rdv: AtelierRdv) => void;
 }) {
   const [nowPct, setNowPct] = useState<number | null>(null);
-  const day = selectedDate ? new Date(`${selectedDate}T12:00:00`).getDay() : 1;
-  const debutMin = 8 * 60;
-  const totalMin = day === 0 ? 0 : day === 6 ? 5 * 60 : 10 * 60;
-  const hours = Array.from({ length: totalMin / 60 }, (_, index) => index + 8);
+  const horaires = getWorkshopHours(selectedDate ? new Date(`${selectedDate}T12:00:00`) : new Date());
+  const debutMin = (horaires?.debut ?? 0) * 60;
+  const totalMin = horaires ? (horaires.fin - horaires.debut) * 60 : 0;
+  const hours = Array.from({ length: totalMin / 60 }, (_, index) => index + (horaires?.debut ?? 0));
 
   useEffect(() => {
     const updateLine = () => {
@@ -54,6 +61,8 @@ export function PlanningTimeline({
   }, [selectedDate, totalMin]);
 
   const rdvsSansTravee = rdvs.filter((rdv) => !rdv.traveeId);
+  const reportsSansAffectation = reports.filter((report) => report.statut === "A_PLANIFIER");
+  const autresZones = reports.filter((report) => report.statut === "RESERVE" && !report.traveeId && report.zone);
 
   if (totalMin === 0) {
     return (
@@ -95,6 +104,16 @@ export function PlanningTimeline({
                     <div className="pointer-events-none absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${hours.length}, minmax(0, 1fr))` }}>
                       {hours.map((hour) => <div key={hour} className="h-full border-r border-slate-100 last:border-r-0" />)}
                     </div>
+                    {pointagesActifs.filter((pointage) =>
+                      pointage.zone.traveeId === travee.id &&
+                      maintenant > new Date(pointage.entreeAt).getTime() + pointage.estimationCouranteMin * 60_000
+                    ).map((pointage) => {
+                      const entree = new Date(pointage.entreeAt);
+                      const startMin = getLocalDate(entree) === selectedDate ? entree.getHours() * 60 + entree.getMinutes() : debutMin;
+                      const left = Math.min(100, Math.max(0, ((startMin - debutMin) / totalMin) * 100));
+                      return <div key={pointage.id} aria-label={`Occupation prolongée : ${pointage.camion.immatriculation}`}
+                        className="pointer-events-none absolute inset-y-0 bg-red-100/70" style={{ left: `${left}%`, right: 0 }} />;
+                    })}
                     {nowPct !== null && (
                       <div className="pointer-events-none absolute bottom-0 top-0 z-20 w-0.5 bg-red-500" style={{ left: `${nowPct}%` }} />
                     )}
@@ -133,10 +152,22 @@ export function PlanningTimeline({
                         </button>
                       );
                     })}
+                    {reports.filter((report) => report.statut === "RESERVE" && report.traveeId === travee.id).map((report) => (
+                      <ReportCard key={report.id} report={report} onSelectRdv={onSelectRdv} />
+                    ))}
                   </div>
                 </div>
               );
             })}
+            {autresZones.map((report) => (
+              <div key={report.id} className="grid min-h-[112px] grid-cols-[200px_1fr]">
+                <div className="flex flex-col justify-center border-r border-slate-200 bg-slate-50/60 p-3">
+                  <span className="text-sm font-bold text-[#1e3a5f]">{report.zone?.nom}</span>
+                  <span className="text-xs text-slate-600">{report.zone?.type}</span>
+                </div>
+                <div className="relative bg-white"><ReportCard report={report} onSelectRdv={onSelectRdv} /></div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -160,6 +191,37 @@ export function PlanningTimeline({
           </div>
         </div>
       )}
+      {reportsSansAffectation.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <h2 className="mb-2 text-sm font-bold text-amber-900">Suites à planifier ({reportsSansAffectation.length})</h2>
+          <div className="flex flex-wrap gap-2">
+            {reportsSansAffectation.map((report) => (
+              <button key={report.id} type="button" disabled={!report.rendezVous}
+                onClick={() => { if (report.rendezVous) onSelectRdv(report.rendezVous); }}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800">
+                {report.rendezVous?.numeroTicket ?? "Pointage sans dossier"} · {report.camion.immatriculation} · {report.motif} · À planifier
+                {report.rendezVous?.mecanicien?.nom && (
+                  <> · Technicien initial : {report.rendezVous.mecanicien.nom} (non réservé)</>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function ReportCard({ report, onSelectRdv }: { report: AtelierReport; onSelectRdv: (rdv: AtelierRdv) => void }) {
+  const debut = new Date(report.dateDebut).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const fin = new Date(report.dateFin).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <button type="button" disabled={!report.rendezVous} onClick={() => { if (report.rendezVous) onSelectRdv(report.rendezVous); }}
+      className="absolute inset-2 z-10 overflow-hidden rounded-lg border border-violet-300 bg-violet-100 px-2.5 py-1.5 text-left text-violet-900 shadow-sm">
+      <div className="truncate text-[10px] font-bold">{report.rendezVous?.numeroTicket ?? "Pointage sans dossier"} · Suite intervention</div>
+      <div className="truncate text-xs font-extrabold">{report.camion.immatriculation} · {report.camion.marque} {report.camion.modele}</div>
+      <div className="truncate text-[10px]">{debut}–{fin} · {report.motif}</div>
+      <div className="truncate text-[10px]">{report.mecanicien?.nom} · {report.camion.client.raisonSociale}</div>
+    </button>
   );
 }

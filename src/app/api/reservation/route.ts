@@ -201,6 +201,9 @@ export async function POST(request: NextRequest) {
     }
     return response;
   } catch (error) {
+    if (error instanceof Error && error.message === "EMPLACEMENT_OCCUPE") {
+      return NextResponse.json({ error: "Cet emplacement est déjà occupé. Veuillez choisir une autre disponibilité." }, { status: 409 });
+    }
     if (error instanceof Error && [
       "CONFLIT_TRAVEE",
       "CONFLIT_MECANICIEN",

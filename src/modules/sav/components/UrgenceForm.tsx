@@ -65,18 +65,20 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
   useEffect(() => {
     if (!open || immatriculation.trim().length < 4) {
       setVehiculeConnu(false);
+      setRechercheImmat(false);
       return;
     }
     const controller = new AbortController();
+    setRechercheImmat(true);
     const timer = window.setTimeout(async () => {
-      setRechercheImmat(true);
       setErreur(null);
       try {
-        const res = await fetch(`/api/camion/${encodeURIComponent(immatriculation.trim())}`, {
+        const res = await fetch(`/api/sav/rdv/urgence/camion/${encodeURIComponent(immatriculation.trim())}`, {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error("Recherche du véhicule impossible.");
         const data = await res.json();
+        if (controller.signal.aborted) return;
         if (data.found && data.camion && data.client) {
           const known: VehiculeTrouve = data;
           setVehiculeConnu(true);

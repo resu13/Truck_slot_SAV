@@ -1,15 +1,23 @@
 import { prisma } from "./prisma";
 import {
   DUREES_INTERVENTION,
-  ATELIER_HORAIRES,
   DELAI_MIN_RESERVATION_HEURES,
 } from "./constants";
+import { getWorkshopHours } from "./workshop-hours";
+import { assertReportResourcesAvailable } from "./planning-reports";
 import {
   Prisma,
   TypeIntervention,
   ConfigurationArrivee,
   StatutRDV,
 } from "@prisma/client";
+import {
+  ACTIVE_INTERVENTION_STATUSES,
+  ACTIVE_POINTAGE_STATUSES,
+  assertTraveeHasNoActivePointage,
+  occupyingAppointments,
+  PLANNED_APPOINTMENT_STATUSES,
+} from "./workshop-occupancy";
 
 export interface CreneauDisponible {
   dateDebut: Date;
@@ -28,18 +36,11 @@ export interface GetAvailableSlotsParams {
   excludeRendezVousId?: string;
 }
 
-function getHorairesJour(date: Date): { debut: number; fin: number } | null {
-  const jour = date.getDay(); // 0 = Dimanche, 6 = Samedi
-  if (jour === 0) return null;
-  if (jour === 6) return ATELIER_HORAIRES.samedi;
-  return ATELIER_HORAIRES.semaine;
-}
-
 function genererCreneauxJournee(
   date: Date,
   dureeMinutes: number
 ): Array<{ debut: Date; fin: Date }> {
-  const horaires = getHorairesJour(date);
+  const horaires = getWorkshopHours(date);
   if (!horaires) return [];
 
   const creneaux: Array<{ debut: Date; fin: Date }> = [];
@@ -102,14 +103,17 @@ export async function getAvailableSlots(
   const finJournee = new Date(date);
   finJournee.setHours(23, 59, 59, 999);
 
-  const [rdvsExistants, indisponibilites] = await Promise.all([
+  const [rdvsExistants, indisponibilites, pointagesActifs, reports] = await Promise.all([
     prisma.rendezVous.findMany({
       where: {
         ...(excludeRendezVousId ? { id: { not: excludeRendezVousId } } : {}),
-        dateDebut: { lt: finJournee },
-        dateFin: { gt: debutJournee },
-        statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
+        OR: [
+          { dateDebut: { lt: finJournee }, dateFin: { gt: debutJournee }, statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] } },
+          { statut: { in: ACTIVE_INTERVENTION_STATUSES } },
+          { pointagesZone: { some: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] } } } },
+        ],
       },
+      include: { pointagesZone: { where: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] } }, select: { id: true }, take: 1 } },
     }),
     prisma.indisponibiliteMecanicien.findMany({
       where: {
@@ -118,17 +122,34 @@ export async function getAvailableSlots(
       },
       select: { mecanicienId: true, dateDebut: true, dateFin: true },
     }),
+    prisma.pointageZone.findMany({
+      where: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] }, zone: { traveeId: { not: null } } },
+      select: { zone: { select: { traveeId: true } } },
+    }),
+    prisma.reportPlanning.findMany({
+      where: {
+        statut: "RESERVE", dateDebut: { lt: finJournee }, dateFin: { gt: debutJournee },
+        ...(excludeRendezVousId ? { OR: [{ rendezVousId: null }, { rendezVousId: { not: excludeRendezVousId } }] } : {}),
+      },
+      select: { traveeId: true, mecanicienId: true, dateDebut: true, dateFin: true },
+    }),
   ]);
 
   const creneauxDisponibles: CreneauDisponible[] = [];
+  const traveesOccupees = new Set(pointagesActifs.map((pointage) => pointage.zone.traveeId));
 
   for (const creneau of creneaux) {
     const traveeLibre = travees.find((travee) => {
+      if (traveesOccupees.has(travee.id)) return false;
+      if (reports.some((report) => report.traveeId === travee.id && report.dateDebut < creneau.fin && report.dateFin > creneau.debut)) return false;
       const conflit = rdvsExistants.some(
         (rdv) =>
           rdv.traveeId === travee.id &&
-          rdv.dateDebut < creneau.fin &&
-          rdv.dateFin > creneau.debut
+          (ACTIVE_INTERVENTION_STATUSES.includes(rdv.statut) ||
+            rdv.pointagesZone.length > 0 ||
+            (PLANNED_APPOINTMENT_STATUSES.includes(rdv.statut) &&
+              rdv.dateDebut < creneau.fin &&
+              rdv.dateFin > creneau.debut))
       );
       return !conflit;
     });
@@ -153,11 +174,13 @@ export async function getAvailableSlots(
     });
 
     const mecanicienLibre = mecaniciensTries.find((mec) => {
+      if (reports.some((report) => report.mecanicienId === mec.id && report.dateDebut < creneau.fin && report.dateFin > creneau.debut)) return false;
       const conflit = rdvsExistants.some(
         (rdv) =>
           rdv.mecanicienId === mec.id &&
-          rdv.dateDebut < creneau.fin &&
-          rdv.dateFin > creneau.debut
+          (ACTIVE_INTERVENTION_STATUSES.includes(rdv.statut) ||
+            rdv.pointagesZone.length > 0 ||
+            (rdv.dateDebut < creneau.fin && rdv.dateFin > creneau.debut))
       );
       const indisponible = indisponibilites.some(
         (absence) =>
@@ -203,7 +226,7 @@ function validerCreneau(params: ReserverCreneauParams): void {
   const dureeAttendue = DUREES_INTERVENTION[params.typeIntervention];
   const debut = params.dateDebut;
   const fin = params.dateFin;
-  const horaires = getHorairesJour(debut);
+  const horaires = getWorkshopHours(debut);
   const debutMinutes = debut.getHours() * 60 + debut.getMinutes();
   const finMinutes = fin.getHours() * 60 + fin.getMinutes();
 
@@ -245,22 +268,22 @@ export async function reserverCreneauDansTransaction(
   ]);
   if (!travee || !mecanicien) throw new Error("RESSOURCE_INDISPONIBLE");
 
+  await assertTraveeHasNoActivePointage(tx, params.traveeId);
+  await assertReportResourcesAvailable(tx, params.dateDebut, params.dateFin, {
+    traveeId: params.traveeId, mecanicienId: params.mecanicienId,
+  });
   const conflitTravee = await tx.rendezVous.findFirst({
     where: {
       traveeId: params.traveeId,
-      statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-      dateDebut: { lt: params.dateFin },
-      dateFin: { gt: params.dateDebut },
+      ...occupyingAppointments(params.dateDebut, params.dateFin),
     },
   });
-  if (conflitTravee) throw new Error("CONFLIT_TRAVEE");
+  if (conflitTravee) throw new Error("EMPLACEMENT_OCCUPE");
 
   const conflitMecanicien = await tx.rendezVous.findFirst({
     where: {
       mecanicienId: params.mecanicienId,
-      statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-      dateDebut: { lt: params.dateFin },
-      dateFin: { gt: params.dateDebut },
+      ...occupyingAppointments(params.dateDebut, params.dateFin),
     },
   });
   if (conflitMecanicien) throw new Error("CONFLIT_MECANICIEN");
@@ -358,6 +381,10 @@ export async function replanifierRendezVous(
       }),
     ]);
     if (!travee || !mecanicien) throw new Error("RESSOURCE_INDISPONIBLE");
+    await assertTraveeHasNoActivePointage(tx, params.traveeId);
+    await assertReportResourcesAvailable(tx, params.dateDebut, params.dateFin, {
+      traveeId: params.traveeId, mecanicienId: params.mecanicienId, rendezVousId: rdv.id,
+    });
 
     const indisponibilite = await tx.indisponibiliteMecanicien.findFirst({
       where: {
@@ -368,13 +395,21 @@ export async function replanifierRendezVous(
     });
     if (indisponibilite) throw new Error("RESSOURCE_INDISPONIBLE");
 
+    const conflictTravee = await tx.rendezVous.findFirst({
+      where: {
+        id: { not: rdv.id },
+        traveeId: params.traveeId,
+        ...occupyingAppointments(params.dateDebut, params.dateFin),
+      },
+    });
+    if (conflictTravee) throw new Error("EMPLACEMENT_OCCUPE");
     const conflict = await tx.rendezVous.findFirst({
       where: {
         id: { not: rdv.id },
         statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
         dateDebut: { lt: params.dateFin },
         dateFin: { gt: params.dateDebut },
-        OR: [{ traveeId: params.traveeId }, { mecanicienId: params.mecanicienId }],
+        mecanicienId: params.mecanicienId,
       },
     });
     if (conflict) throw new Error("CONFLIT_REPLANIFICATION");

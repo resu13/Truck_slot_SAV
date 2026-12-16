@@ -12,7 +12,6 @@ export const pointageActionSchema = z.discriminatedUnion("action", [
     camionId: z.string().min(1).optional(),
     typeIntervention: z.nativeEnum(TypeIntervention).optional(),
     transitionPointageId: z.string().min(1).optional(),
-    confirmerOccupation: z.boolean().default(false),
   }),
   z.object({
     action: z.literal("REVISER"),

@@ -70,7 +70,7 @@ export default function DgDashboard() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-bold text-slate-900">Évolution des trois temps</h2><p className="text-xs text-slate-500">Minutes cumulées par jour ou période de la sélection</p></div><div className="flex gap-3 text-xs"><Legend color="bg-blue-600" label="Prévu RDV" /><Legend color="bg-violet-600" label="Estimé tech." /><Legend color="bg-emerald-600" label="Réel" /></div></div>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-bold text-slate-900">Évolution des trois temps</h2><p className="text-xs text-slate-500">Minutes cumulées par jour ou période de la sélection</p></div><div className="flex gap-3 text-xs"><Legend color="bg-blue-600" label="Prévu RDV" /><Legend color="bg-violet-600" label="Estimé atelier" /><Legend color="bg-emerald-600" label="Réel" /></div></div>
         <div className="mt-5 flex h-64 items-end gap-2 overflow-x-auto border-b border-slate-200 pb-2">
           {data?.evolution.map((item, index) => <div key={`${item.label}-${index}`} className="flex h-full min-w-12 flex-1 flex-col items-center justify-end">
             <div className="flex h-[88%] w-full items-end justify-center gap-0.5">
@@ -85,7 +85,7 @@ export default function DgDashboard() {
 
       <section className="grid gap-4 lg:grid-cols-2">
         <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="font-bold text-slate-900">Répartition des passages terminés</h2><p className="text-xs text-slate-500">Écart entre durée réelle et estimation technicien</p>
+          <h2 className="font-bold text-slate-900">Répartition des passages terminés</h2><p className="text-xs text-slate-500">Écart entre durée réelle et estimation atelier</p>
           <div className="mt-4 space-y-3">
             <Distribution label="Dans les délais" count={data?.distribution.dansLesDelais ?? 0} total={totalDistribution} color="bg-emerald-600" />
             <Distribution label="Léger dépassement (≤ 20 %)" count={data?.distribution.legerDepassement ?? 0} total={totalDistribution} color="bg-orange-500" />

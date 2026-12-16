@@ -65,6 +65,9 @@ export async function PATCH(
     await notifierAnnulationRDV(updated.id);
     return NextResponse.json({ success: true, rdv: await getRdvClientDetails(token) });
   } catch (error) {
+    if (error instanceof Error && error.message === "EMPLACEMENT_OCCUPE") {
+      return NextResponse.json({ error: "Cet emplacement est déjà occupé. Choisissez une autre disponibilité." }, { status: 409 });
+    }
     if (error instanceof Error && error.message === "RDV_INCONNU") {
       return NextResponse.json({ error: "Rendez-vous introuvable." }, { status: 404 });
     }

@@ -90,10 +90,25 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
         });
         if (rdvActif) throw new Error("TRAVEE_OCCUPEE");
       }
+      if (id && (!values.estActive || !values.accepteAttele)) {
+        const report = await tx.reportPlanning.findFirst({
+          where: {
+            traveeId: id, statut: "RESERVE", dateFin: { gt: new Date() },
+            ...(!values.estActive ? {} : {
+              OR: [
+                { rendezVous: { configurationArrivee: "ATTELE" } },
+                { rendezVousId: null, camion: { longueurType: "ATTELE" } },
+              ],
+            }),
+          },
+          select: { id: true },
+        });
+        if (report) throw new Error("TRAVEE_OCCUPEE");
+      }
 
       if (id) await tx.travee.update({ where: { id }, data: values });
       else await tx.travee.create({ data: values });
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     revalidateSettings();
     return { ok: true, message: "Travée enregistrée." };
   } catch (error) {
@@ -129,11 +144,16 @@ export async function saveMecanicien(data: FormData): Promise<SettingsActionResu
           select: { id: true },
         });
         if (rdvActif) throw new Error("MECANICIEN_OCCUPE");
+        const report = await tx.reportPlanning.findFirst({
+          where: { mecanicienId: id, statut: "RESERVE", dateFin: { gt: new Date() } },
+          select: { id: true },
+        });
+        if (report) throw new Error("MECANICIEN_OCCUPE");
       }
 
       if (id) await tx.mecanicien.update({ where: { id }, data: values });
       else await tx.mecanicien.create({ data: values });
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     revalidateSettings();
     return { ok: true, message: "Ressource technique enregistrée." };
   } catch (error) {
@@ -176,7 +196,7 @@ export async function createIndisponibilite(data: FormData): Promise<SettingsAct
       });
       if (!mecanicien) throw new Error("MECANICIEN_INACTIF");
 
-      const [rdv, absence] = await Promise.all([
+      const [rdv, absence, report] = await Promise.all([
         tx.rendezVous.findFirst({
           where: {
             mecanicienId: mecanicien.id,
@@ -194,8 +214,15 @@ export async function createIndisponibilite(data: FormData): Promise<SettingsAct
           },
           select: { id: true },
         }),
+        tx.reportPlanning.findFirst({
+          where: {
+            mecanicienId: mecanicien.id, statut: "RESERVE",
+            dateDebut: { lt: dateFin }, dateFin: { gt: dateDebut },
+          },
+          select: { id: true },
+        }),
       ]);
-      if (rdv) throw new Error("ABSENCE_CONFLIT_RDV");
+      if (rdv || report) throw new Error("ABSENCE_CONFLIT_RDV");
       if (absence) throw new Error("ABSENCE_CONFLIT_ABSENCE");
 
       await tx.indisponibiliteMecanicien.create({

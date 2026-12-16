@@ -56,3 +56,36 @@ export interface AtelierRdv {
   travee: AtelierTravee | null;
   mecanicien: AtelierMecanicien | null;
 }
+
+export interface AtelierReport {
+  id: string;
+  rendezVousId: string | null;
+  pointageId: string | null;
+  camionId: string;
+  dateDebut: string;
+  dateFin: string;
+  statut: "RESERVE" | "A_PLANIFIER";
+  motif: string;
+  traveeId: string | null;
+  rendezVous: AtelierRdv | null;
+  camion: {
+    id: string; immatriculation: string; marque: string; modele: string;
+    longueurType: "SOLO" | "ATTELE";
+    client: { raisonSociale: string; typeContrat: AtelierRdv["client"]["typeContrat"] };
+  };
+  zone: { id: string; nom: string; type: "TRAVEE" | "POSTE" | "FOSSE" } | null;
+  mecanicien: { id: string; nom: string } | null;
+  pointage: { typeIntervention: string } | null;
+}
+
+export interface AtelierPointageActif {
+  id: string;
+  rendezVousId: string | null;
+  camionId: string;
+  entreeAt: string;
+  estimationCouranteMin: number;
+  typeIntervention: string;
+  zone: { nom: string; type: "TRAVEE" | "POSTE" | "FOSSE"; traveeId: string | null };
+  camion: { immatriculation: string; longueurType: "SOLO" | "ATTELE"; client: { typeContrat: AtelierRdv["client"]["typeContrat"] } };
+  rendezVous: { numeroTicket: string; configurationArrivee: string; statut: string; typeIntervention: string } | null;
+}

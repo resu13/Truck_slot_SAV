@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, Check, Clock3, RefreshCw, Search, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { AtelierRole } from "@/lib/auth/atelier-role";
+import { pointageColor } from "@/modules/sav/services/pointage-progress";
 
-type Zone = { id: string; nom: string; type: "TRAVEE" | "POSTE" | "FOSSE"; pointages: Pointage[] };
+type Zone = { id: string; nom: string; type: "TRAVEE" | "POSTE" | "FOSSE"; pointages: Pointage[]; rendezVousActuels: string[] };
 type Camion = { id: string; immatriculation: string; vin: string | null; marque: string; modele: string; client: { raisonSociale: string } };
 type RendezVous = {
   id: string; numeroTicket: string; statut: string; typeIntervention: string; descriptionPanne: string;
@@ -39,29 +40,27 @@ function localDateTime(value: string) {
   return date.toISOString().slice(0, 16);
 }
 
-function urgencyColor(elapsed: number, estimate: number) {
-  const ratio = estimate > 0 ? elapsed / estimate : 0;
-  return ratio <= 0.8 ? "green" : ratio <= 1 ? "orange" : "red";
-}
-
 export default function PointageClient({
   userRole,
   canEdit,
+  canEstimate,
   canRegulate,
   canConfigure,
 }: {
   userRole: AtelierRole;
   canEdit: boolean;
+  canEstimate: boolean;
   canRegulate: boolean;
   canConfigure: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [loadedSearch, setLoadedSearch] = useState<string | null>(null);
+  const [failedSearch, setFailedSearch] = useState<string | null>(null);
+  const requestId = useRef(0);
   const [forms, setForms] = useState<Record<string, EntryForm>>({});
-  const [emergencyCamion, setEmergencyCamion] = useState("");
-  const [emergencyZone, setEmergencyZone] = useState("");
-  const [emergencyEstimate, setEmergencyEstimate] = useState("60");
-  const [emergencyType, setEmergencyType] = useState("URGENCE");
+  const [interventionTypes, setInterventionTypes] = useState<Record<string, string>>({});
   const [revision, setRevision] = useState<Record<string, { estimate: string; motif: string }>>({});
   const [correction, setCorrection] = useState<Record<string, { champ: string; valeur: string; motif: string }>>({});
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -73,22 +72,36 @@ export default function PointageClient({
   const [zoneType, setZoneType] = useState<"POSTE" | "FOSSE">("POSTE");
   const [seuilVerification, setSeuilVerification] = useState("12");
   const load = useCallback(async () => {
+    const currentRequest = ++requestId.current;
     try {
-      const response = await fetch("/api/sav/pointage", { cache: "no-store" });
+      const params = new URLSearchParams();
+      if (search) params.set("q", search);
+      const response = await fetch(`/api/sav/pointage${search ? `?${params}` : ""}`, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Chargement impossible.");
+      if (currentRequest !== requestId.current) return;
       setSnapshot(data);
+      setLoadedSearch(search);
+      setFailedSearch(null);
       setSeuilVerification(String(data.seuilVerificationHeures));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Chargement impossible.");
+      if (currentRequest === requestId.current) {
+        setFailedSearch(search);
+        setError(caught instanceof Error ? caught.message : "Chargement impossible.");
+      }
     }
-  }, []);
+  }, [search]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(query.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     void load();
     const refresh = window.setInterval(() => void load(), 20_000);
     const tick = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => { window.clearInterval(refresh); window.clearInterval(tick); };
+    return () => { requestId.current++; window.clearInterval(refresh); window.clearInterval(tick); };
   }, [load]);
 
   const active = snapshot?.pointages ?? [];
@@ -100,14 +113,31 @@ export default function PointageClient({
         .toLocaleLowerCase("fr").includes(normalized)
     );
   }, [query, snapshot]);
+  const filteredCamions = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase("fr");
+    if (!normalized || loadedSearch !== query.trim()) return [];
+    const trucksWithDossiers = new Set((snapshot?.rendezVous ?? []).map((rdv) => rdv.camion.id));
+    return (snapshot?.camions ?? []).filter((camion) =>
+      !trucksWithDossiers.has(camion.id) &&
+      `${camion.immatriculation} ${camion.vin ?? ""} ${camion.client.raisonSociale}`
+        .toLocaleLowerCase("fr").includes(normalized)
+    );
+  }, [loadedSearch, query, snapshot]);
 
-  function defaultForm(id: string, estimate = 60): EntryForm {
-    const existing = forms[id];
-    if (existing) return existing;
-    return { zoneId: snapshot?.zones[0]?.id ?? "", estimate: String(estimate) };
+  function isZoneUnavailable(zone: Zone, rendezVousId?: string | null, camionId?: string) {
+    return zone.pointages.some((pointage) =>
+      pointage.camionId !== camionId || pointage.zoneId === zone.id ||
+      Boolean(pointage.rendezVousId && pointage.rendezVousId !== rendezVousId)
+    ) || zone.rendezVousActuels.some((id) => id !== rendezVousId && id !== `camion:${camionId}`);
   }
 
-  async function send(payload: Record<string, unknown>, confirmOccupied = false) {
+  function defaultForm(id: string, rendezVousId?: string | null, camionId?: string): EntryForm {
+    const existing = forms[id];
+    if (existing) return existing;
+    return { zoneId: snapshot?.zones.find((zone) => !isZoneUnavailable(zone, rendezVousId, camionId))?.id ?? "", estimate: "" };
+  }
+
+  async function send(payload: Record<string, unknown>) {
     if (!canEdit) {
       setError("Votre rôle ne permet pas de modifier un pointage.");
       return;
@@ -119,15 +149,10 @@ export default function PointageClient({
       const response = await fetch("/api/sav/pointage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, ...(confirmOccupied ? { confirmerOccupation: true } : {}) }),
+        body: JSON.stringify(payload),
       });
       const data = await response.json();
-      if (response.status === 409 && data.occupation && !confirmOccupied) {
-        if (window.confirm(`Zone occupée par ${data.occupation}. Confirmer l'affectation ?`)) {
-          await send(payload, true);
-        }
-        return;
-      }
+      if (response.status === 409) await load();
       if (!response.ok) throw new Error(data.error ?? "Enregistrement impossible.");
       setSuccess("Pointage enregistré.");
       setExpanded(null);
@@ -140,8 +165,9 @@ export default function PointageClient({
   }
 
   function enter(rendezVousId: string | undefined, camionId: string, typeIntervention: string, form: EntryForm) {
-    if (!form.zoneId || Number(form.estimate) < 1) {
-      setError("Choisissez une zone et une estimation valide.");
+    const zone = snapshot?.zones.find((item) => item.id === form.zoneId);
+    if (!zone || isZoneUnavailable(zone, rendezVousId, camionId) || Number(form.estimate) < 1) {
+      setError("Choisissez un emplacement libre et une estimation valide.");
       return;
     }
     const previous = activeByTruck.get(camionId);
@@ -210,6 +236,7 @@ export default function PointageClient({
         </div>
 
         {!canEdit && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">Mode lecture seule pour le rôle {userRole}. Les pointages, révisions et sorties ne peuvent pas être modifiés.</p>}
+        {canEdit && !canEstimate && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">Les estimations sont saisies par le chef d&apos;atelier. Vous pouvez clôturer ou régulariser les pointages.</p>}
         {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 font-medium text-red-800">{error}</div>}
         {success && <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 font-medium text-green-800">{success}</div>}
 
@@ -222,10 +249,10 @@ export default function PointageClient({
                 {zones.map((zone) => {
                   const occupant = zone.pointages[0];
                   const elapsed = occupant ? activeMinutes(occupant.entreeAt, now) : 0;
-                  const color = occupant ? urgencyColor(elapsed, occupant.estimationCouranteMin) : "free";
-                  return <div key={zone.id} className={`rounded-lg border p-3 ${color === "free" ? "border-green-200 bg-green-50" : color === "red" ? "border-red-300 bg-red-50" : color === "orange" ? "border-orange-300 bg-orange-50" : "border-emerald-300 bg-emerald-50"}`}>
+                  const color = occupant ? pointageColor(elapsed, occupant.estimationCouranteMin) : zone.rendezVousActuels.length ? "reserved" : "free";
+                  return <div key={zone.id} className={`rounded-lg border p-3 ${color === "free" ? "border-green-200 bg-green-50" : color === "reserved" ? "border-amber-300 bg-amber-50" : color === "red" ? "border-red-300 bg-red-50" : color === "orange" ? "border-orange-300 bg-orange-50" : "border-emerald-300 bg-emerald-50"}`}>
                     <p className="font-bold">{zone.nom}</p>
-                    {occupant ? <><p className="mt-1 text-xs">{occupant.camion.immatriculation}</p><p className="font-mono text-lg font-bold">{fmt(elapsed)}</p></> : <p className="text-sm font-semibold text-green-800">Libre</p>}
+                    {occupant ? <><p className="mt-1 text-xs">{occupant.camion.immatriculation}</p><p className="font-mono text-lg font-bold">{fmt(elapsed)}</p></> : zone.rendezVousActuels.length ? <p className="text-sm font-semibold text-amber-800">Affectée à un dossier</p> : <p className="text-sm font-semibold text-green-800">Libre</p>}
                   </div>;
                 })}
                 {zones.length === 0 && <p className="col-span-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-500">Aucune zone configurée.</p>}
@@ -236,44 +263,46 @@ export default function PointageClient({
 
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div><h2 className="text-lg font-bold text-slate-900">Arrivées TruckSlot</h2><p className="text-xs text-slate-500">Le lecteur QR agit comme un clavier : scannez dans le champ de recherche.</p></div>
+            <div><h2 className="text-lg font-bold text-slate-900">Dossiers et camions</h2><p className="text-xs text-slate-500">Recherchez un dossier ou un camion enregistré. Le lecteur QR agit comme un clavier.</p></div>
             <div className="relative min-w-[240px] flex-1 sm:max-w-sm"><Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ticket, immatriculation, VIN, société…" className="pl-9" /></div>
           </div>
           <div className="grid gap-3 lg:grid-cols-2">
-            {filteredRdv.map((rdv) => {
-              const previous = activeByTruck.get(rdv.camion.id);
-              const form = defaultForm(rdv.id, rdv.tempsPrevuRdvMin);
-              return <article key={rdv.id} className="rounded-xl border border-slate-200 p-4">
+            {[
+              ...filteredRdv.map((rdv) => ({ key: `rdv-${rdv.id}`, camion: rdv.camion, rdv })),
+              ...filteredCamions.map((camion) => ({ key: `camion-${camion.id}`, camion, rdv: null })),
+            ].map(({ key, camion, rdv }) => {
+              const previous = activeByTruck.get(camion.id);
+              const form = defaultForm(key, rdv?.id, camion.id);
+              const selectedZone = snapshot?.zones.find((zone) => zone.id === form.zoneId);
+              const typeIntervention = rdv?.typeIntervention ?? interventionTypes[camion.id] ?? previous?.typeIntervention ?? "URGENCE";
+              const differentDossier = Boolean(previous?.rendezVousId && previous.rendezVousId !== rdv?.id);
+              return <article key={key} className="rounded-xl border border-slate-200 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div><h3 className="text-lg font-extrabold text-[#1e3a5f]">{rdv.camion.immatriculation}</h3><p className="text-sm text-slate-600">{rdv.camion.marque} {rdv.camion.modele} · {rdv.camion.client.raisonSociale}</p><p className="text-xs text-slate-500">{rdv.numeroTicket} · {rdv.typeIntervention} · RDV {rdv.tempsPrevuRdvMin} min</p></div>
-                  <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">{rdv.statut}</span>
+                  <div><h3 className="text-lg font-extrabold text-[#1e3a5f]">{camion.immatriculation}</h3><p className="text-sm text-slate-600">{camion.marque} {camion.modele} · {camion.client.raisonSociale}</p><p className="text-xs text-slate-500">{rdv ? `${rdv.numeroTicket} · ${rdv.typeIntervention} · RDV ${rdv.tempsPrevuRdvMin} min` : "Sans dossier pointable"}</p></div>
+                  {rdv && <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">{rdv.statut}</span>}
                 </div>
-                {rdv.descriptionPanne && <p className="mt-2 line-clamp-2 text-sm text-slate-600">{rdv.descriptionPanne}</p>}
+                {rdv?.descriptionPanne && <p className="mt-2 line-clamp-2 text-sm text-slate-600">{rdv.descriptionPanne}</p>}
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  <Select aria-label="Zone d'entrée" value={form.zoneId} disabled={!canEdit} onChange={(event) => setForms((values) => ({ ...values, [rdv.id]: { ...form, zoneId: event.target.value } }))}>
-                    <option value="">Zone…</option>{snapshot?.zones.map((zone) => <option key={zone.id} value={zone.id}>{zoneLabels[zone.type]} · {zone.nom}</option>)}
+                  <Select aria-label="Zone d'entrée" value={form.zoneId} disabled={!canEstimate} onChange={(event) => setForms((values) => ({ ...values, [key]: { ...form, zoneId: event.target.value } }))}>
+                    <option value="">Zone…</option>{snapshot?.zones.map((zone) => <option key={zone.id} value={zone.id} disabled={isZoneUnavailable(zone, rdv?.id, camion.id)}>{zoneLabels[zone.type]} · {zone.nom}{isZoneUnavailable(zone, rdv?.id, camion.id) ? " · Occupée" : ""}</option>)}
                   </Select>
-                  <Input aria-label="Estimation initiale en minutes" type="number" min={1} max={1440} value={form.estimate} disabled={!canEdit} onChange={(event) => setForms((values) => ({ ...values, [rdv.id]: { ...form, estimate: event.target.value } }))} />
+                  <Input aria-label="Estimation initiale en minutes" placeholder="Estimation en minutes" type="number" min={1} max={1440} value={form.estimate} disabled={!canEstimate} onChange={(event) => setForms((values) => ({ ...values, [key]: { ...form, estimate: event.target.value } }))} />
                 </div>
-                <Button type="button" disabled={!canEdit || busy || !snapshot?.zones.length} onClick={() => enter(rdv.id, rdv.camion.id, rdv.typeIntervention, form)} className="mt-2 h-12 w-full text-base font-bold">
+                {!rdv && <Select className="mt-2" value={typeIntervention} disabled={!canEstimate} onChange={(event) => setInterventionTypes((values) => ({ ...values, [camion.id]: event.target.value }))} aria-label="Type d'intervention">
+                  {!(["URGENCE", "DIAGNOSTIC", "PANNE_MECANIQUE", "REVISION"].includes(typeIntervention)) && <option value={typeIntervention}>{typeIntervention}</option>}
+                  <option value="URGENCE">Urgence</option><option value="DIAGNOSTIC">Diagnostic</option><option value="PANNE_MECANIQUE">Panne mécanique</option><option value="REVISION">Révision</option>
+                </Select>}
+                {differentDossier && <p className="mt-2 text-sm text-amber-800">Terminez le pointage de l&apos;autre dossier avant de pointer celui-ci.</p>}
+                <Button type="button" disabled={!canEstimate || busy || !form.estimate || differentDossier || !selectedZone || isZoneUnavailable(selectedZone, rdv?.id, camion.id)} onClick={() => enter(rdv?.id, camion.id, typeIntervention, form)} className="mt-2 h-12 w-full text-base font-bold">
                   {previous ? <><ArrowRightLeft className="h-5 w-5" /> Clôturer {previous.zone.nom} et entrer ici</> : <><Clock3 className="h-5 w-5" /> Saisir estimation &amp; entrer</>}
                 </Button>
               </article>;
             })}
-            {filteredRdv.length === 0 && <p className="rounded-lg bg-slate-50 p-5 text-sm text-slate-600">Aucune arrivée ou réservation aujourd&apos;hui ne correspond à la recherche.</p>}
+            {query.trim() && loadedSearch !== query.trim() && failedSearch !== query.trim() && <p role="status" className="rounded-lg bg-slate-50 p-5 text-sm text-slate-600">Recherche des camions…</p>}
+            {filteredRdv.length === 0 && filteredCamions.length === 0 && (!query.trim() || loadedSearch === query.trim()) && <p className="rounded-lg bg-slate-50 p-5 text-sm text-slate-600">{query.trim() ? "Aucun dossier ou camion ne correspond à la recherche." : "Aucun dossier pointable. Recherchez un camion enregistré."}</p>}
           </div>
+          {query.trim() && loadedSearch === query.trim() && snapshot?.camions.length === 80 && <p className="mt-2 text-xs text-slate-500">Les 80 derniers camions correspondants sont affichés. Précisez la recherche si nécessaire.</p>}
         </section>
-
-        {canEdit ? <details className="rounded-xl border border-dashed border-slate-300 bg-white p-4">
-          <summary className="cursor-pointer font-bold text-slate-800">Démarrer un pointage exceptionnel sans rendez-vous</summary>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <Select value={emergencyCamion} onChange={(event) => setEmergencyCamion(event.target.value)} aria-label="Camion urgence"><option value="">Camion existant…</option>{snapshot?.camions.map((truck) => <option key={truck.id} value={truck.id}>{truck.immatriculation} · {truck.client.raisonSociale}</option>)}</Select>
-            <Select value={emergencyZone} onChange={(event) => setEmergencyZone(event.target.value)} aria-label="Zone urgence"><option value="">Zone…</option>{snapshot?.zones.map((zone) => <option key={zone.id} value={zone.id}>{zoneLabels[zone.type]} · {zone.nom}</option>)}</Select>
-            <Input type="number" min={1} max={1440} value={emergencyEstimate} onChange={(event) => setEmergencyEstimate(event.target.value)} aria-label="Estimation en minutes" />
-            <Select value={emergencyType} onChange={(event) => setEmergencyType(event.target.value)} aria-label="Type intervention"><option value="URGENCE">Urgence</option><option value="DIAGNOSTIC">Diagnostic</option><option value="PANNE_MECANIQUE">Panne mécanique</option><option value="REVISION">Révision</option></Select>
-            <Button className="h-12 sm:col-span-2 lg:col-span-4" disabled={busy || !emergencyCamion || !emergencyZone} onClick={() => enter(undefined, emergencyCamion, emergencyType, { zoneId: emergencyZone, estimate: emergencyEstimate })}><Clock3 className="h-5 w-5" /> Démarrer l&apos;urgence</Button>
-          </div>
-        </details> : <section className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-600">Le pointage exceptionnel sans rendez-vous est désactivé en lecture seule.</section>}
 
         <details className="rounded-xl border border-slate-200 bg-white p-4">
           <summary className="cursor-pointer font-bold text-slate-800">Configuration responsable · zones et oubli de pointage</summary>
@@ -294,7 +323,7 @@ export default function PointageClient({
           <div className="flex items-end justify-between"><div><h2 className="text-lg font-bold text-slate-900">Camions en zone ({active.length})</h2><p className="text-xs text-slate-500">Chronomètres actualisés chaque seconde · rafraîchissement du statut toutes les 20 s</p></div></div>
           {active.map((entry) => {
             const elapsed = activeMinutes(entry.entreeAt, now);
-            const color = urgencyColor(elapsed, entry.estimationCouranteMin);
+            const color = pointageColor(elapsed, entry.estimationCouranteMin);
             const ratio = Math.min(100, Math.round((elapsed / entry.estimationCouranteMin) * 100));
             const edit = revision[entry.id] ?? { estimate: String(entry.estimationCouranteMin), motif: "" };
             const audit = correction[entry.id] ?? { champ: "entreeAt", valeur: localDateTime(entry.entreeAt), motif: "" };
@@ -306,34 +335,34 @@ export default function PointageClient({
               <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={ratio} aria-valuemin={0} aria-valuemax={100}><div className={`h-full rounded-full transition-all ${color === "red" ? "bg-red-600" : color === "orange" ? "bg-orange-500" : "bg-green-600"}`} style={{ width: `${ratio}%` }} /></div>
               <div className="mt-3 grid gap-2 sm:grid-cols-3">
                 <Button className="h-12 text-base font-bold" variant="destructive" disabled={!canEdit || busy} onClick={() => void send({ action: "SORTIR", pointageId: entry.id, clotureFinale: true })}><Check className="h-5 w-5" /> Pointer sortie</Button>
-                <Button className="h-12 text-base font-bold" variant="outline" disabled={!canEdit} onClick={() => setExpanded(expanded === `revision-${entry.id}` ? null : `revision-${entry.id}`)}>Réviser estimation</Button>
-                <Button className="h-12 text-base font-bold" variant="outline" disabled={!canEdit} onClick={() => {
+                <Button className="h-12 text-base font-bold" variant="outline" disabled={!canEstimate} onClick={() => setExpanded(expanded === `revision-${entry.id}` ? null : `revision-${entry.id}`)}>Réviser estimation</Button>
+                <Button className="h-12 text-base font-bold" variant="outline" disabled={!canEstimate} onClick={() => {
                   const key = `move-${entry.id}`;
                   if (expanded !== key) {
-                    const form = defaultForm(key, entry.estimationCouranteMin);
-                    if (form.zoneId === entry.zoneId) form.zoneId = snapshot?.zones.find((zone) => zone.id !== entry.zoneId)?.id ?? "";
+                    const form = defaultForm(key, entry.rendezVousId, entry.camionId);
+                    if (form.zoneId === entry.zoneId || !snapshot?.zones.some((zone) => zone.id === form.zoneId && !isZoneUnavailable(zone, entry.rendezVousId, entry.camionId))) form.zoneId = snapshot?.zones.find((zone) => !isZoneUnavailable(zone, entry.rendezVousId, entry.camionId))?.id ?? "";
                     setForms((values) => ({ ...values, [key]: form }));
                   }
                   setExpanded(expanded === key ? null : key);
                 }}><ArrowRightLeft className="h-4 w-4" /> Déplacer de zone</Button>
               </div>
               {expanded === `revision-${entry.id}` && <div className="mt-3 grid gap-2 rounded-lg bg-blue-50 p-3 sm:grid-cols-[1fr_2fr_auto]">
-                <Input type="number" min={1} max={1440} value={edit.estimate} disabled={!canEdit} aria-label="Nouvelle estimation" onChange={(event) => setRevision((value) => ({ ...value, [entry.id]: { ...edit, estimate: event.target.value } }))} />
-                <Input value={edit.motif} disabled={!canEdit} placeholder="Motif de la révision obligatoire" onChange={(event) => setRevision((value) => ({ ...value, [entry.id]: { ...edit, motif: event.target.value } }))} />
-                <Button disabled={!canEdit || busy || edit.motif.trim().length < 3} onClick={() => sendRevision(entry)}>Valider</Button>
+                <Input type="number" min={1} max={1440} value={edit.estimate} disabled={!canEstimate} aria-label="Nouvelle estimation" onChange={(event) => setRevision((value) => ({ ...value, [entry.id]: { ...edit, estimate: event.target.value } }))} />
+                <Input value={edit.motif} disabled={!canEstimate} placeholder="Motif de la révision obligatoire" onChange={(event) => setRevision((value) => ({ ...value, [entry.id]: { ...edit, motif: event.target.value } }))} />
+                <Button disabled={!canEstimate || busy || edit.motif.trim().length < 3} onClick={() => sendRevision(entry)}>Valider</Button>
               </div>}
               {expanded === `move-${entry.id}` && <div className="mt-3 grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto]">
-                <Select aria-label="Nouvelle zone" value={defaultForm(`move-${entry.id}`, entry.estimationCouranteMin).zoneId} disabled={!canEdit} onChange={(event) => setForms((values) => ({ ...values, [`move-${entry.id}`]: { ...defaultForm(`move-${entry.id}`, entry.estimationCouranteMin), zoneId: event.target.value } }))}>
-                  {snapshot?.zones.filter((zone) => zone.id !== entry.zoneId).map((zone) => <option key={zone.id} value={zone.id}>{zoneLabels[zone.type]} · {zone.nom}</option>)}
+                <Select aria-label="Nouvelle zone" value={defaultForm(`move-${entry.id}`, entry.rendezVousId, entry.camionId).zoneId} disabled={!canEstimate} onChange={(event) => setForms((values) => ({ ...values, [`move-${entry.id}`]: { ...defaultForm(`move-${entry.id}`, entry.rendezVousId, entry.camionId), zoneId: event.target.value } }))}>
+                  <option value="">Zone…</option>{snapshot?.zones.filter((zone) => zone.id !== entry.zoneId).map((zone) => <option key={zone.id} value={zone.id} disabled={isZoneUnavailable(zone, entry.rendezVousId, entry.camionId)}>{zoneLabels[zone.type]} · {zone.nom}{isZoneUnavailable(zone, entry.rendezVousId, entry.camionId) ? " · Occupée" : ""}</option>)}
                 </Select>
-                <Input type="number" min={1} max={1440} aria-label="Nouvelle estimation" value={defaultForm(`move-${entry.id}`, entry.estimationCouranteMin).estimate} disabled={!canEdit} onChange={(event) => setForms((values) => ({ ...values, [`move-${entry.id}`]: { ...defaultForm(`move-${entry.id}`, entry.estimationCouranteMin), estimate: event.target.value } }))} />
-                <Button disabled={!canEdit || busy} onClick={() => {
-                  const form = defaultForm(`move-${entry.id}`, entry.estimationCouranteMin);
+                <Input type="number" min={1} max={1440} placeholder="Estimation en minutes" aria-label="Nouvelle estimation" value={defaultForm(`move-${entry.id}`, entry.rendezVousId, entry.camionId).estimate} disabled={!canEstimate} onChange={(event) => setForms((values) => ({ ...values, [`move-${entry.id}`]: { ...defaultForm(`move-${entry.id}`, entry.rendezVousId, entry.camionId), estimate: event.target.value } }))} />
+                <Button disabled={!canEstimate || busy || !defaultForm(`move-${entry.id}`, entry.rendezVousId, entry.camionId).estimate || !snapshot?.zones.some((zone) => zone.id === defaultForm(`move-${entry.id}`, entry.rendezVousId, entry.camionId).zoneId && !isZoneUnavailable(zone, entry.rendezVousId, entry.camionId))} onClick={() => {
+                  const form = defaultForm(`move-${entry.id}`, entry.rendezVousId, entry.camionId);
                   enter(entry.rendezVousId ?? undefined, entry.camionId, entry.typeIntervention, form);
                 }}>Clôturer et entrer <ArrowRightLeft className="h-4 w-4" /></Button>
               </div>}
               {canRegulate ? <details className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
-                <summary className="cursor-pointer text-sm font-bold text-amber-900">Régularisation Directeur · audit requis</summary>
+                <summary className="cursor-pointer text-sm font-bold text-amber-900">Régularisation responsable · audit requis</summary>
                 <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_2fr_auto]">
                   <Select value={audit.champ} onChange={(event) => setCorrection((value) => ({ ...value, [entry.id]: { ...audit, champ: event.target.value, valeur: event.target.value === "estimationCouranteMin" ? String(entry.estimationCouranteMin) : event.target.value === "sortieAt" ? localDateTime(new Date(now - 60_000).toISOString()) : localDateTime(entry.entreeAt) } }))}><option value="entreeAt">Heure d&apos;entrée</option><option value="sortieAt">Heure de sortie / clôturer</option><option value="estimationCouranteMin">Estimation courante (min)</option></Select>
                   {audit.champ === "estimationCouranteMin" ? <Input type="number" min={1} max={1440} value={audit.valeur} onChange={(event) => setCorrection((value) => ({ ...value, [entry.id]: { ...audit, valeur: event.target.value } }))} /> : <Input type="datetime-local" value={audit.valeur} onChange={(event) => setCorrection((value) => ({ ...value, [entry.id]: { ...audit, valeur: event.target.value } }))} />}

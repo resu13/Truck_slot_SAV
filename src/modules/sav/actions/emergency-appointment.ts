@@ -12,6 +12,8 @@ import { prisma } from "@/lib/prisma";
 import { DUREES_INTERVENTION } from "@/lib/constants";
 import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 import { canCreateSavEmergency } from "@/modules/sav/services/permissions";
+import { assertTraveeHasNoActivePointage, occupyingAppointments } from "@/lib/workshop-occupancy";
+import { assertReportResourcesAvailable } from "@/lib/planning-reports";
 
 const UrgenceSchema = z.object({
   immatriculation: z.string().trim().min(4).max(20),
@@ -65,16 +67,18 @@ export async function POST(request: NextRequest) {
       });
       if (!travee) throw new Error("TRAVEE_INDISPONIBLE");
 
+      await assertTraveeHasNoActivePointage(tx, travee.id);
+      await assertReportResourcesAvailable(tx, dateDebut, dateFin, {
+        traveeId: travee.id, mecanicienId: data.mecanicienId,
+      });
       const conflitTravee = await tx.rendezVous.findFirst({
         where: {
           traveeId: travee.id,
-          statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-          dateDebut: { lt: dateFin },
-          dateFin: { gt: dateDebut },
+          ...occupyingAppointments(dateDebut, dateFin),
         },
         select: { id: true },
       });
-      if (conflitTravee) throw new Error("TRAVEE_INDISPONIBLE");
+      if (conflitTravee) throw new Error("EMPLACEMENT_OCCUPE");
 
       if (data.mecanicienId) {
         const mecanicien = await tx.mecanicien.findFirst({
@@ -86,9 +90,7 @@ export async function POST(request: NextRequest) {
           tx.rendezVous.findFirst({
             where: {
               mecanicienId: mecanicien.id,
-              statut: { notIn: [StatutRDV.ANNULE, StatutRDV.CLOTURE] },
-              dateDebut: { lt: dateFin },
-              dateFin: { gt: dateDebut },
+              ...occupyingAppointments(dateDebut, dateFin),
             },
             select: { id: true },
           }),
@@ -175,6 +177,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, rdv }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === "EMPLACEMENT_OCCUPE") {
+      return NextResponse.json({ error: "Cet emplacement est déjà occupé. Choisissez une travée libre." }, { status: 409 });
+    }
     if (error instanceof Error && ["TRAVEE_INDISPONIBLE", "TECHNICIEN_INDISPONIBLE"].includes(error.message)) {
       return NextResponse.json(
         { error: "La travée ou le technicien vient d'être affecté. Actualisez les disponibilités." },

@@ -1,1 +1,1 @@
-export { GET } from "@/modules/sav/actions/appointments";
+export { GET, POST } from "@/modules/sav/actions/appointments";

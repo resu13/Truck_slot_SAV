@@ -28,6 +28,10 @@ export function canEditSavPointages(role: AtelierRole): boolean {
   return role === "CHEF_ATELIER" || role === "DIRECTEUR_SAV";
 }
 
+export function canEstimateSavPointages(role: AtelierRole): boolean {
+  return role === "CHEF_ATELIER";
+}
+
 export function canRegulateSavPointages(role: AtelierRole): boolean {
   return role === "CHEF_ATELIER" || role === "DIRECTEUR_SAV";
 }

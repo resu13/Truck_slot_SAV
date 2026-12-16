@@ -70,6 +70,12 @@ enum StatutPointageZone {
   CORRIGE
 }
 
+enum StatutReportPlanning {
+  RESERVE
+  A_PLANIFIER
+  ANNULE
+}
+
 model UtilisateurAtelier {
   id                  String                         @id @default(cuid())
   nom                 String
@@ -121,6 +127,7 @@ model Camion {
   rendezVous               RendezVous[]
   pointagesZone            PointageZone[]
   reservationVerifications ReservationVerification[]
+  reportsPlanning          ReportPlanning[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -134,6 +141,7 @@ model Travee {
 
   rendezVous RendezVous[]
   zones      ZoneAtelier[]
+  reportsPlanning ReportPlanning[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -148,6 +156,7 @@ model Mecanicien {
 
   rendezVous       RendezVous[]
   indisponibilites IndisponibiliteMecanicien[]
+  reportsPlanning  ReportPlanning[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -200,6 +209,7 @@ model RendezVous {
   notificationsLog    NotificationLog[]
   enqueteSatisfaction EnqueteSatisfaction?
   pointagesZone       PointageZone[]
+  reportsPlanning     ReportPlanning[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -235,11 +245,13 @@ model ZoneAtelier {
   active    Boolean         @default(true)
   travee    Travee?         @relation(fields: [traveeId], references: [id], onDelete: SetNull)
   pointages PointageZone[]
+  reportsPlanning ReportPlanning[]
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
 
   @@unique([type, nom])
   @@index([active, type])
+  @@index([traveeId])
 }
 
 model PointageZone {
@@ -266,6 +278,7 @@ model PointageZone {
   utilisateurSortie     UtilisateurAtelier?            @relation("UtilisateurSortie", fields: [utilisateurSortieId], references: [id])
   revisions             HistoriqueRevisionEstimation[]
   corrections           AuditCorrectionPointage[]
+  reportsPlanning       ReportPlanning[]
   createdAt             DateTime                       @default(now())
   updatedAt             DateTime                       @updatedAt
 
@@ -273,6 +286,40 @@ model PointageZone {
   @@index([zoneId, statut])
   @@index([rendezVousId])
   @@index([entreeAt])
+}
+
+model ReportPlanning {
+  id              String                @id @default(cuid())
+  sourceKey       String
+  dateDebut       DateTime
+  dateFin         DateTime
+  camionId        String
+  rendezVousId    String?
+  pointageId      String?
+  zoneId          String?
+  traveeId        String?
+  mecanicienId    String?
+  statut          StatutReportPlanning @default(A_PLANIFIER)
+  motif           String
+  camion          Camion                @relation(fields: [camionId], references: [id])
+  rendezVous      RendezVous?           @relation(fields: [rendezVousId], references: [id])
+  pointage        PointageZone?         @relation(fields: [pointageId], references: [id])
+  zone            ZoneAtelier?          @relation(fields: [zoneId], references: [id])
+  travee          Travee?               @relation(fields: [traveeId], references: [id])
+  mecanicien      Mecanicien?           @relation(fields: [mecanicienId], references: [id])
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([sourceKey, dateDebut])
+  @@index([dateDebut, dateFin, statut])
+  @@index([traveeId, dateDebut, dateFin])
+  @@index([zoneId, dateDebut, dateFin])
+  @@index([mecanicienId, dateDebut, dateFin])
+}
+
+model ReportPlanningCheckpoint {
+  id              Int      @id
+  derniereReussite DateTime
 }
 
 model HistoriqueRevisionEstimation {

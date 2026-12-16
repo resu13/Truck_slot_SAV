@@ -1,13 +1,16 @@
 import { AlertTriangle, CalendarDays, CheckCircle2, Clock3, Truck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import type { AtelierRdv } from "../types";
+import { selectionnerDossiersEnCours } from "../services/planning-en-cours";
+import type { AtelierPointageActif, AtelierRdv, AtelierReport } from "../types";
 
-export function KPICards({ rdvs }: { rdvs: AtelierRdv[] }) {
+export function KPICards({ rdvs, reports, pointages }: {
+  rdvs: AtelierRdv[];
+  reports: AtelierReport[];
+  pointages: AtelierPointageActif[];
+}) {
   const activeRdvs = rdvs.filter((rdv) => rdv.statut !== "ANNULE");
   const attendus = activeRdvs.filter((rdv) => rdv.statut === "CONFIRME").length;
-  const enCours = activeRdvs.filter((rdv) =>
-    ["ARRIVE", "EN_COURS", "EN_COURS_ATELIER", "TERMINE_ATELIER"].includes(rdv.statut),
-  ).length;
+  const enCours = selectionnerDossiersEnCours(rdvs, reports, pointages).size;
   const prets = activeRdvs.filter((rdv) => rdv.statut === "PRET_RETRAIT").length;
   const urgences = activeRdvs.filter((rdv) => rdv.typeIntervention === "URGENCE").length;
 

@@ -11,11 +11,47 @@ import {
   canAccessSavSection,
   canConfigureSavWorkshop,
   canEditSavPointages,
+  canEstimateSavPointages,
   canRegulateSavPointages,
 } from "@/modules/sav/services/permissions";
 import { pointageActionSchema, pointageConfigSchema } from "@/modules/sav/schemas/pointage";
+import { findTechnicianConflicts, occupyingAppointments } from "@/lib/workshop-occupancy";
+import { assertReportResourcesAvailable, ReportResourceConflict } from "@/lib/planning-reports";
 
 const activeStatuses: StatutPointageZone[] = ["EN_COURS", "A_VERIFIER"];
+
+class ConflitZonePointage extends Error {
+  constructor(readonly conflit: { source: string; id: string; dateDebut: Date; dateFin: Date | null }) {
+    super("EMPLACEMENT_OCCUPE");
+  }
+}
+
+class ConflitEntreePointage extends Error {
+  constructor(
+    readonly zone: ReportResourceConflict | ConflitZonePointage | null,
+    readonly technicien: Awaited<ReturnType<typeof findTechnicianConflicts>> | null,
+  ) {
+    super("CONFLIT_ENTREE");
+  }
+}
+
+function dossiersPointables(now: Date): Prisma.RendezVousWhereInput {
+  const debutJour = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const demain = new Date(debutJour);
+  demain.setDate(demain.getDate() + 1);
+  return {
+    OR: [
+      { statut: { in: ["ARRIVE", "EN_COURS", "EN_COURS_ATELIER"] } },
+      { statut: "CONFIRME", dateDebut: { gte: debutJour, lt: demain } },
+    ],
+  };
+}
+
+const pointableRdvSelect = {
+  id: true, camionId: true, statut: true, typeIntervention: true,
+  tempsPrevuRdvMin: true, heureArriveeAtelier: true, traveeId: true,
+  dateDebut: true, dateFin: true, configurationArrivee: true, mecanicienId: true,
+} satisfies Prisma.RendezVousSelect;
 
 const pointageInclude = {
   camion: { include: { client: { select: { raisonSociale: true } } } },
@@ -55,10 +91,8 @@ export async function GET(request: NextRequest) {
     });
 
     const now = new Date();
-    const debutJour = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const demain = new Date(debutJour);
-    demain.setDate(demain.getDate() + 1);
-    const [zones, pointages, rendezVous, camions] = await Promise.all([
+    const recherche = request.nextUrl.searchParams.get("q")?.trim() ?? "";
+    const [zones, pointages, rendezVous, camions, affectationsActuelles, reportsActuels] = await Promise.all([
       prisma.zoneAtelier.findMany({
         where: { active: true },
         orderBy: [{ type: "asc" }, { nom: "asc" }],
@@ -76,12 +110,7 @@ export async function GET(request: NextRequest) {
         include: pointageInclude,
       }),
       prisma.rendezVous.findMany({
-        where: {
-          OR: [
-            { statut: { in: ["ARRIVE", "EN_COURS", "EN_COURS_ATELIER"] } },
-            { statut: "CONFIRME", dateDebut: { gte: debutJour, lt: demain } },
-          ],
-        },
+        where: dossiersPointables(now),
         orderBy: { dateDebut: "asc" },
         select: {
           id: true,
@@ -104,6 +133,15 @@ export async function GET(request: NextRequest) {
         },
       }),
       prisma.camion.findMany({
+        ...(recherche ? {
+          where: {
+            OR: [
+              { immatriculation: { contains: recherche, mode: "insensitive" } },
+              { vin: { contains: recherche, mode: "insensitive" } },
+              { client: { raisonSociale: { contains: recherche, mode: "insensitive" } } },
+            ],
+          },
+        } : {}),
         orderBy: { updatedAt: "desc" },
         take: 80,
         select: {
@@ -111,10 +149,31 @@ export async function GET(request: NextRequest) {
           client: { select: { raisonSociale: true } },
         },
       }),
+      prisma.rendezVous.findMany({
+        where: { traveeId: { not: null }, ...occupyingAppointments(now, new Date(now.getTime() + 1)) },
+        select: { id: true, traveeId: true },
+      }),
+      prisma.reportPlanning.findMany({
+        where: { statut: "RESERVE", dateDebut: { lte: now }, dateFin: { gt: now } },
+        select: { id: true, rendezVousId: true, camionId: true, zoneId: true, traveeId: true },
+      }),
     ]);
 
     return NextResponse.json({
-      zones,
+      zones: zones.map((zone) => ({
+        ...zone,
+        pointages: pointages.filter((pointage) =>
+          pointage.zoneId === zone.id || (zone.traveeId !== null && pointage.zone.traveeId === zone.traveeId)
+        ),
+        rendezVousActuels: [
+          ...affectationsActuelles
+            .filter((rdv) => zone.traveeId !== null && rdv.traveeId === zone.traveeId)
+            .map((rdv) => rdv.id),
+          ...reportsActuels
+            .filter((report) => report.zoneId === zone.id || (zone.traveeId !== null && report.traveeId === zone.traveeId))
+            .map((report) => report.rendezVousId ?? `camion:${report.camionId}`),
+        ],
+      })),
       pointages,
       rendezVous,
       camions,
@@ -153,6 +212,11 @@ export async function PATCH(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   await connection();
+  const contexte: { entree: {
+    acteurId: string; rendezVousId: string | null; traveeDemandeeId: string | null;
+    traveeActuelleId: string | null; zoneDemandeeId: string; technicienId: string | null;
+    debut: Date; fin: Date; technicienDebut: Date; technicienFin: Date; zoneNom: string;
+  } | null } = { entree: null };
   try {
     const auth = await getAtelierApiUser(request);
     if (!auth.user) return auth.response;
@@ -168,6 +232,9 @@ export async function POST(request: NextRequest) {
     if (data.action === "CORRIGER" && !manager) {
       return NextResponse.json({ error: "Seul un responsable peut corriger un pointage." }, { status: 403 });
     }
+    if ((data.action === "ENTRER" || data.action === "REVISER") && !canEstimateSavPointages(auth.user.role)) {
+      return NextResponse.json({ error: "L'estimation est réservée au chef d'atelier." }, { status: 403 });
+    }
     if (data.action !== "CORRIGER" && !canEditSavPointages(auth.user.role)) {
       return NextResponse.json({ error: "Accès au pointage non autorisé." }, { status: 403 });
     }
@@ -176,59 +243,128 @@ export async function POST(request: NextRequest) {
       if (data.action === "ENTRER") {
         const zone = await tx.zoneAtelier.findFirst({
           where: { id: data.zoneId, active: true },
-          select: { id: true },
+          select: { id: true, nom: true, traveeId: true, travee: { select: { estActive: true, accepteAttele: true } } },
         });
         if (!zone) throw new Error("ZONE_INCONNUE");
 
-        const rdv = data.rendezVousId
+        let rdv = data.rendezVousId
           ? await tx.rendezVous.findUnique({
               where: { id: data.rendezVousId },
-              select: {
-                id: true, camionId: true, statut: true, typeIntervention: true,
-                tempsPrevuRdvMin: true, heureArriveeAtelier: true,
-              },
+              select: pointableRdvSelect,
             })
           : null;
         if (data.rendezVousId && !rdv) throw new Error("RDV_INCONNU");
+        if (!data.rendezVousId && data.camionId) {
+          const dossiers = await tx.rendezVous.findMany({
+            where: { camionId: data.camionId, ...dossiersPointables(new Date()) },
+            select: pointableRdvSelect,
+            take: 2,
+          });
+          if (dossiers.length > 1) throw new Error("PLUSIEURS_DOSSIERS_POINTABLES");
+          rdv = dossiers[0] ?? null;
+        }
         if (rdv && !["CONFIRME", "ARRIVE", "EN_COURS", "EN_COURS_ATELIER"].includes(rdv.statut)) {
           throw new Error("RDV_NON_POINTABLE");
         }
         const camionId = rdv?.camionId ?? data.camionId!;
+        let attele = rdv?.configurationArrivee === "ATTELE";
         if (!rdv) {
-          const camion = await tx.camion.findUnique({ where: { id: camionId }, select: { id: true } });
+          const camion = await tx.camion.findUnique({ where: { id: camionId }, select: { id: true, longueurType: true } });
           if (!camion) throw new Error("CAMION_INCONNU");
+          attele = camion.longueurType === "ATTELE";
         }
-
+        if (zone.traveeId && (!zone.travee?.estActive || (attele && !zone.travee.accepteAttele))) {
+          throw new Error("TRAVEE_INCOMPATIBLE");
+        }
         const alreadyActive = await tx.pointageZone.findFirst({
           where: { camionId, statut: { in: activeStatuses } },
-          select: { id: true },
         });
         if (alreadyActive) {
           if (alreadyActive.id !== data.transitionPointageId) throw new Error("CAMION_DEJA_ACTIF");
-          const oldSession = await tx.pointageZone.findUnique({ where: { id: alreadyActive.id } });
-          if (!oldSession) throw new Error("POINTAGE_INCONNU");
+          if (alreadyActive.rendezVousId && alreadyActive.rendezVousId !== rdv?.id) {
+            throw new Error("DOSSIER_POINTAGE_DIFFERENT");
+          }
+        } else if (data.transitionPointageId) {
+          throw new Error("POINTAGE_DEJA_CLOTURE");
+        }
+        const maintenant = new Date();
+        contexte.entree = {
+          acteurId: auth.user!.id, rendezVousId: rdv?.id ?? null,
+          traveeDemandeeId: zone.traveeId, traveeActuelleId: rdv?.traveeId ?? null,
+          zoneDemandeeId: zone.id, technicienId: rdv?.mecanicienId ?? null,
+          debut: maintenant, fin: new Date(maintenant.getTime() + 1),
+          technicienDebut: maintenant, technicienFin: new Date(maintenant.getTime() + 1), zoneNom: zone.nom,
+        };
+        const technicien = rdv?.mecanicienId
+          ? await findTechnicianConflicts(tx, rdv.mecanicienId, rdv.id, maintenant, contexte.entree.technicienFin)
+          : null;
+        let conflitZone: ReportResourceConflict | ConflitZonePointage | null = null;
+        try {
+          await assertReportResourcesAvailable(tx, maintenant, new Date(maintenant.getTime() + 1), {
+            zoneId: zone.id, traveeId: zone.traveeId, rendezVousId: rdv?.id, camionId,
+          });
+
+          const occupant = await tx.pointageZone.findFirst({
+            where: {
+              statut: { in: activeStatuses },
+              ...(alreadyActive && alreadyActive.zoneId !== zone.id ? { id: { not: alreadyActive.id } } : {}),
+              OR: [
+                { zoneId: zone.id },
+                ...(zone.traveeId ? [{ zone: { traveeId: zone.traveeId } }] : []),
+              ],
+            },
+            select: { id: true, entreeAt: true },
+          });
+          if (occupant) throw new ConflitZonePointage({ source: "pointage", id: occupant.id, dateDebut: occupant.entreeAt, dateFin: null });
+          if (zone.traveeId) {
+            const affectation = await tx.rendezVous.findFirst({
+              where: {
+                traveeId: zone.traveeId,
+                ...(rdv ? { id: { not: rdv.id } } : {}),
+                ...occupyingAppointments(maintenant, contexte.entree.technicienFin),
+              },
+              select: { id: true, dateDebut: true, dateFin: true },
+            });
+            if (affectation) throw new ConflitZonePointage({ source: "rendezVous", ...affectation });
+          }
+          if (rdv && zone.traveeId && rdv.traveeId !== zone.traveeId && rdv.dateFin > maintenant) {
+            const debut = new Date(Math.max(maintenant.getTime(), rdv.dateDebut.getTime()));
+            contexte.entree.debut = debut;
+            contexte.entree.fin = rdv.dateFin;
+            await assertReportResourcesAvailable(tx, debut, rdv.dateFin, {
+              traveeId: zone.traveeId, rendezVousId: rdv.id, camionId,
+            });
+            const affectation = await tx.rendezVous.findFirst({
+              where: {
+                id: { not: rdv.id },
+                traveeId: zone.traveeId,
+                ...occupyingAppointments(debut, rdv.dateFin),
+              },
+              select: { id: true, dateDebut: true, dateFin: true },
+            });
+            if (affectation) throw new ConflitZonePointage({ source: "rendezVous", ...affectation });
+          }
+        } catch (error) {
+          if (error instanceof ReportResourceConflict || error instanceof ConflitZonePointage) conflitZone = error;
+          else throw error;
+        }
+        if (conflitZone || technicien?.conflits.length) {
+          throw new ConflitEntreePointage(conflitZone, technicien);
+        }
+
+        if (alreadyActive) {
           const now = new Date();
-          const duree = Math.max(0, Math.round((now.getTime() - oldSession.entreeAt.getTime()) / 60_000));
+          const duree = Math.max(0, Math.round((now.getTime() - alreadyActive.entreeAt.getTime()) / 60_000));
           await tx.pointageZone.update({
-            where: { id: oldSession.id },
+            where: { id: alreadyActive.id },
             data: {
               sortieAt: now,
               dureeReelleMin: duree,
-              ecartExecutionMin: duree - oldSession.estimationCouranteMin,
+              ecartExecutionMin: duree - alreadyActive.estimationCouranteMin,
               statut: "CLOTURE",
               utilisateurSortieId: auth.user.id,
             },
           });
-        } else if (data.transitionPointageId) {
-          throw new Error("POINTAGE_DEJA_CLOTURE");
-        }
-
-        const occupant = await tx.pointageZone.findFirst({
-          where: { zoneId: data.zoneId, statut: { in: activeStatuses }, camionId: { not: camionId } },
-          include: { camion: { select: { immatriculation: true } } },
-        });
-        if (occupant && !data.confirmerOccupation) {
-          throw new Error(`ZONE_OCCUPEE:${occupant.camion.immatriculation}`);
         }
 
         const created = await tx.pointageZone.create({
@@ -245,10 +381,38 @@ export async function POST(request: NextRequest) {
           },
           include: pointageInclude,
         });
-        if (rdv && ["CONFIRME", "ARRIVE", "EN_COURS"].includes(rdv.statut)) {
+        const reports = await tx.reportPlanning.findMany({
+          where: {
+            statut: { not: "ANNULE" }, dateFin: { gt: maintenant },
+            OR: [
+              ...(rdv ? [{ rendezVousId: rdv.id }] : []),
+              { sourceKey: `camion:${camionId}` },
+              ...(alreadyActive ? [{ pointageId: alreadyActive.id }] : []),
+            ],
+          },
+        });
+        for (const report of reports) {
+          const obsoleteSource = Boolean(rdv && report.sourceKey === `camion:${camionId}`);
+          const sameZone = report.traveeId
+            ? report.traveeId === zone.traveeId
+            : report.zoneId === zone.id;
+          await tx.reportPlanning.update({
+            where: { id: report.id },
+            data: obsoleteSource
+              ? { statut: "ANNULE" }
+              : sameZone || report.statut === "A_PLANIFIER"
+                ? { pointageId: created.id }
+                : {
+                    pointageId: created.id, statut: "A_PLANIFIER",
+                    zoneId: null, traveeId: null, mecanicienId: null,
+                  },
+          });
+        }
+        if (rdv) {
           await tx.rendezVous.update({
             where: { id: rdv.id },
             data: {
+              traveeId: zone.traveeId,
               statut: StatutRDV.EN_COURS_ATELIER,
               heureArriveeAtelier: rdv.heureArriveeAtelier ?? new Date(),
             },
@@ -299,6 +463,15 @@ export async function POST(request: NextRequest) {
           await tx.rendezVous.updateMany({
             where: { id: session.rendezVousId, statut: "EN_COURS_ATELIER" },
             data: { statut: "TERMINE_ATELIER" },
+          });
+        }
+        if (data.clotureFinale) {
+          await tx.reportPlanning.updateMany({
+            where: {
+              statut: { not: "ANNULE" }, dateFin: { gt: now },
+              ...(session.rendezVousId ? { rendezVousId: session.rendezVousId } : { pointageId: session.id }),
+            },
+            data: { statut: "ANNULE" },
           });
         }
         return updated;
@@ -363,25 +536,53 @@ export async function POST(request: NextRequest) {
           data: { statut: "TERMINE_ATELIER" },
         });
       }
+      if (data.champ === "sortieAt") {
+        await tx.reportPlanning.updateMany({
+          where: {
+            statut: { not: "ANNULE" }, dateFin: { gt: new Date() },
+            ...(session.rendezVousId ? { rendezVousId: session.rendezVousId } : { pointageId: session.id }),
+          },
+          data: { statut: "ANNULE" },
+        });
+      }
       return corrected;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     return NextResponse.json({ success: true, pointage: result });
   } catch (error) {
+    if (error instanceof ConflitEntreePointage) {
+      const conflitTravee = Boolean(error.zone);
+      const conflitTechnicien = Boolean(error.technicien?.conflits.length);
+      console.warn("Conflit d'entrée en zone SAV", {
+        ...contexte.entree,
+        conflitTravee,
+        conflitTechnicien,
+        conflit: error.zone instanceof ReportResourceConflict
+          ? { source: "report", ...error.zone.report }
+          : error.zone?.conflit ?? null,
+        conflitsTechnicien: error.technicien?.conflits ?? [],
+      });
+      const ressources = [
+        ...(conflitTravee ? [`la zone ${contexte.entree?.zoneNom ?? contexte.entree?.zoneDemandeeId}`] : []),
+        ...(conflitTechnicien ? [`le technicien ${error.technicien?.nom ?? contexte.entree?.technicienId}`] : []),
+      ];
+      return NextResponse.json({
+        error: `Impossible d'entrer : ${ressources.join(" et ")} ${ressources.length > 1 ? "sont indisponibles" : "est indisponible"} (occupation, report ou absence).`,
+        conflitTravee, conflitTechnicien,
+      }, { status: 409 });
+    }
     if (error instanceof Error) {
-      if (error.message.startsWith("ZONE_OCCUPEE:")) {
-        return NextResponse.json({
-          error: "Cette zone est déjà occupée.",
-          occupation: error.message.slice("ZONE_OCCUPEE:".length),
-        }, { status: 409 });
-      }
       const errors: Record<string, [number, string]> = {
+        EMPLACEMENT_OCCUPE: [409, "Cet emplacement est déjà affecté à un autre dossier ou véhicule. Choisissez un emplacement libre."],
+        TRAVEE_INCOMPATIBLE: [409, "Cette travée est inactive ou incompatible avec le véhicule."],
         ZONE_INCONNUE: [404, "Zone introuvable ou inactive."],
         RDV_INCONNU: [404, "Rendez-vous introuvable."],
         RDV_NON_POINTABLE: [409, "Ce rendez-vous n'est pas dans un statut autorisant le pointage."],
         CAMION_INCONNU: [404, "Camion introuvable."],
+        PLUSIEURS_DOSSIERS_POINTABLES: [409, "Plusieurs dossiers pointables existent pour ce camion. Actualisez et sélectionnez le dossier concerné."],
         POINTAGE_INCONNU: [404, "Pointage introuvable."],
         CAMION_DEJA_ACTIF: [409, "Ce camion possède déjà un pointage actif. Utilisez l’action de transition."],
+        DOSSIER_POINTAGE_DIFFERENT: [409, "Ce camion est déjà pointé sur un autre dossier. Terminez ce pointage avant de changer de dossier."],
         POINTAGE_DEJA_CLOTURE: [409, "Le pointage à déplacer n'est plus actif."],
         POINTAGE_NON_ACTIF: [409, "Ce pointage n'est plus actif."],
         CORRECTION_INTERDITE: [403, "Correction réservée aux responsables."],

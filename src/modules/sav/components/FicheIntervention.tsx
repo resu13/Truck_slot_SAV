@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { TYPES_INTERVENTION_LABELS } from "@/lib/constants";
 import { StatutBadge } from "./StatutBadge";
-import type { AtelierMecanicien, AtelierRdv } from "../types";
+import type { AtelierMecanicien, AtelierRdv, AtelierTravee } from "../types";
 
 function isOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
   return aStart < bEnd && aEnd > bStart;
@@ -24,6 +24,7 @@ export function FicheIntervention({
   rdv,
   open,
   mecaniciens,
+  travees,
   rdvs,
   onOpenChange,
   onStatutUpdated,
@@ -34,6 +35,7 @@ export function FicheIntervention({
   rdv: AtelierRdv | null;
   open: boolean;
   mecaniciens: AtelierMecanicien[];
+  travees: AtelierTravee[];
   rdvs: AtelierRdv[];
   onOpenChange: (open: boolean) => void;
   onStatutUpdated: () => void;
@@ -153,6 +155,26 @@ export function FicheIntervention({
     }
   }
 
+  async function affecterTravee(traveeId: string) {
+    if (!rdv || !traveeId || traveeId === rdv.traveeId) return;
+    setLoading(true);
+    setErreur(null);
+    try {
+      const res = await fetch("/api/sav/rdv/affectation", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rdvId: rdv.id, traveeId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Affectation de la travée impossible.");
+      onAffectationUpdated();
+    } catch (error) {
+      setErreur(error instanceof Error ? error.message : "Erreur lors de l'affectation de la travée.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function copierVin() {
     if (!rdv?.camion.vin) return;
     try {
@@ -245,6 +267,35 @@ export function FicheIntervention({
         )}
 
         <section className="rounded-lg border border-blue-200 bg-blue-50/60 p-4">
+          <div className="mb-4">
+            {canManage && rdv.statut === "ARRIVE" ? (
+              <>
+                <label htmlFor="travee" className="mb-2 block font-semibold text-[#1e3a5f]">
+                  Travée affectée
+                </label>
+                <Select id="travee" value={rdv.traveeId ?? ""} disabled={loading}
+                  onChange={(event) => affecterTravee(event.target.value)}>
+                  <option value="" disabled>Choisir une travée</option>
+                  {rdv.travee && !travees.some((travee) => travee.id === rdv.traveeId) && (
+                    <option value={rdv.travee.id}>{rdv.travee.nom} · affectation actuelle</option>
+                  )}
+                  {travees.filter((travee) =>
+                    travee.id === rdv.traveeId || rdv.configurationArrivee !== "ATTELE" || travee.accepteAttele
+                  ).map((travee) => (
+                    <option key={travee.id} value={travee.id}>{travee.nom}</option>
+                  ))}
+                </Select>
+                <p className="mt-1 text-xs text-slate-500">
+                  Choisissez une autre travée si celle prévue est occupée. Sa disponibilité est vérifiée à l&apos;enregistrement.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-slate-500">Travée affectée</p>
+                <p className="font-semibold text-[#1e3a5f]">{rdv.travee?.nom || "Aucune travée affectée"}</p>
+              </>
+            )}
+          </div>
           {canManage ? (
             <>
               <label htmlFor="technicien" className="mb-2 block font-semibold text-[#1e3a5f]">
