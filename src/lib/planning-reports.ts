@@ -154,10 +154,7 @@ export async function annulerReportsSansPointageActif(tx: Transaction, rendezVou
 
 async function runReportsPlanningTransaction(requestedNow?: Date) {
   return prisma.$transaction(async (tx) => {
-    const [databaseClock] = await tx.$queryRaw<Array<{ now: Date }>>`
-      SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS now
-    `;
-    let now = requestedNow ?? databaseClock.now;
+    let now = requestedNow ?? new Date();
     const [lock] = await tx.$queryRaw<Array<{ acquis: boolean }>>`
       SELECT pg_try_advisory_xact_lock(791631, 441) AS acquis
     `;
@@ -181,7 +178,6 @@ async function runReportsPlanningTransaction(requestedNow?: Date) {
           `HORLOGE_PLANNING_INVALIDE checkpoint=${checkpoint[0].derniereReussite.toISOString()} now=${now.toISOString()} ecartMs=${clockSkewMs}`
         );
       }
-      now = checkpoint[0].derniereReussite;
     }
     const rattrapes = await rattraperJourOuvre(tx, now);
     const futureReports = await tx.reportPlanning.findMany({
@@ -207,7 +203,7 @@ async function runReportsPlanningTransaction(requestedNow?: Date) {
     if (!hours) {
       await tx.$executeRaw`
         INSERT INTO "ReportPlanningCheckpoint" (id, "derniereReussite") VALUES (1, ${now})
-        ON CONFLICT (id) DO UPDATE SET "derniereReussite" = EXCLUDED."derniereReussite"
+        ON CONFLICT (id) DO UPDATE SET "derniereReussite" = GREATEST("ReportPlanningCheckpoint"."derniereReussite", EXCLUDED."derniereReussite")
       `;
       return { crees: 0, reserves: 0, aPlanifier: 0, rattrapes, evalueJusqua: now, dejaEnCours: false as const };
     }
@@ -374,7 +370,7 @@ async function runReportsPlanningTransaction(requestedNow?: Date) {
     }
     await tx.$executeRaw`
       INSERT INTO "ReportPlanningCheckpoint" (id, "derniereReussite") VALUES (1, ${now})
-      ON CONFLICT (id) DO UPDATE SET "derniereReussite" = EXCLUDED."derniereReussite"
+      ON CONFLICT (id) DO UPDATE SET "derniereReussite" = GREATEST("ReportPlanningCheckpoint"."derniereReussite", EXCLUDED."derniereReussite")
     `;
     return { crees: candidates.size, reserves, aPlanifier, rattrapes, evalueJusqua: now, dejaEnCours: false as const };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
