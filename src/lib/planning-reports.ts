@@ -5,6 +5,7 @@ import { ACTIVE_INTERVENTION_STATUSES, ACTIVE_POINTAGE_STATUSES } from "./worksh
 
 type Transaction = Prisma.TransactionClient;
 const ANNULATION_AUTOMATIQUE = "Annulation automatique du report";
+const MAX_PLANNING_CLOCK_SKEW_MS = 2 * 60 * 60 * 1000;
 
 const pointageInclude = {
   zone: { include: { travee: true } },
@@ -151,8 +152,12 @@ export async function annulerReportsSansPointageActif(tx: Transaction, rendezVou
   }
 }
 
-async function runReportsPlanningTransaction(now: Date) {
+async function runReportsPlanningTransaction(requestedNow?: Date) {
   return prisma.$transaction(async (tx) => {
+    const [databaseClock] = await tx.$queryRaw<Array<{ now: Date }>>`
+      SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS now
+    `;
+    let now = requestedNow ?? databaseClock.now;
     const [lock] = await tx.$queryRaw<Array<{ acquis: boolean }>>`
       SELECT pg_try_advisory_xact_lock(791631, 441) AS acquis
     `;
@@ -170,7 +175,13 @@ async function runReportsPlanningTransaction(now: Date) {
       SELECT "derniereReussite" FROM "ReportPlanningCheckpoint" WHERE id = 1
     `;
     if (checkpoint[0] && checkpoint[0].derniereReussite > now) {
-      throw new Error("HORLOGE_PLANNING_INVALIDE");
+      const clockSkewMs = checkpoint[0].derniereReussite.getTime() - now.getTime();
+      if (clockSkewMs > MAX_PLANNING_CLOCK_SKEW_MS) {
+        throw new Error(
+          `HORLOGE_PLANNING_INVALIDE checkpoint=${checkpoint[0].derniereReussite.toISOString()} now=${now.toISOString()} ecartMs=${clockSkewMs}`
+        );
+      }
+      now = checkpoint[0].derniereReussite;
     }
     const rattrapes = await rattraperJourOuvre(tx, now);
     const futureReports = await tx.reportPlanning.findMany({
@@ -369,7 +380,7 @@ async function runReportsPlanningTransaction(now: Date) {
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
 }
 
-export async function reserverReportsPlanning(now = new Date()) {
+export async function reserverReportsPlanning(now?: Date) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await runReportsPlanningTransaction(now);

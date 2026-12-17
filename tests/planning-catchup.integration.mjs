@@ -108,6 +108,8 @@ test("reprise après interruption jusqu'au lundi, idempotence et protection des 
   assert.equal(all.some((item) => item.dateDebut < saturdayStart), false);
   const checkpoint = await prisma.$queryRaw`SELECT "derniereReussite" FROM "ReportPlanningCheckpoint" WHERE id = 1`;
   assert.equal(checkpoint[0].derniereReussite.getTime(), monday.getTime());
+  const toleratedClockSkew = await reserverReportsPlanning(new Date(monday.getTime() - 30 * 60_000));
+  assert.equal(toleratedClockSkew.evalueJusqua.getTime(), monday.getTime());
   await assert.rejects(reserverReportsPlanning(saturday), /HORLOGE_PLANNING_INVALIDE/);
   const afterFailure = await prisma.$queryRaw`SELECT "derniereReussite" FROM "ReportPlanningCheckpoint" WHERE id = 1`;
   assert.equal(afterFailure[0].derniereReussite.getTime(), monday.getTime());
