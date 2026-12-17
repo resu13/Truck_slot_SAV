@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
+import { ModeleManInput } from "@/components/ModeleManInput";
 import type { AtelierMecanicien, AtelierTravee } from "../types";
 
 interface VehiculeTrouve {
@@ -265,7 +266,8 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="urgence-modele">Gamme / modèle *</Label>
-                <Input id="urgence-modele" required value={modele} disabled={vehiculeConnu} onChange={(event) => setModele(event.target.value)} />
+                <ModeleManInput id="urgence-modele" required value={modele} disabled={vehiculeConnu} onChange={(event) => setModele(event.target.value)} />
+                {!vehiculeConnu && <p className="text-xs text-slate-500">Choisissez une gamme MAN ou saisissez un modèle librement.</p>}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="urgence-km">Kilométrage</Label>

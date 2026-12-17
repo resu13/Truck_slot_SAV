@@ -151,12 +151,21 @@ export async function annulerReportsSansPointageActif(tx: Transaction, rendezVou
   }
 }
 
-export async function reserverReportsPlanning(now = new Date()) {
+async function runReportsPlanningTransaction(now: Date) {
   return prisma.$transaction(async (tx) => {
     const [lock] = await tx.$queryRaw<Array<{ acquis: boolean }>>`
       SELECT pg_try_advisory_xact_lock(791631, 441) AS acquis
     `;
-    if (!lock.acquis) throw new Error("SYNCHRONISATION_PLANNING_EN_COURS");
+    if (!lock.acquis) {
+      return {
+        crees: 0,
+        reserves: 0,
+        aPlanifier: 0,
+        rattrapes: 0,
+        evalueJusqua: now,
+        dejaEnCours: true as const,
+      };
+    }
     const checkpoint = await tx.$queryRaw<Array<{ derniereReussite: Date }>>`
       SELECT "derniereReussite" FROM "ReportPlanningCheckpoint" WHERE id = 1
     `;
@@ -189,7 +198,7 @@ export async function reserverReportsPlanning(now = new Date()) {
         INSERT INTO "ReportPlanningCheckpoint" (id, "derniereReussite") VALUES (1, ${now})
         ON CONFLICT (id) DO UPDATE SET "derniereReussite" = EXCLUDED."derniereReussite"
       `;
-      return { crees: 0, reserves: 0, aPlanifier: 0, rattrapes, evalueJusqua: now };
+      return { crees: 0, reserves: 0, aPlanifier: 0, rattrapes, evalueJusqua: now, dejaEnCours: false as const };
     }
     const dayStart = new Date(now);
     dayStart.setHours(0, 0, 0, 0);
@@ -356,8 +365,26 @@ export async function reserverReportsPlanning(now = new Date()) {
       INSERT INTO "ReportPlanningCheckpoint" (id, "derniereReussite") VALUES (1, ${now})
       ON CONFLICT (id) DO UPDATE SET "derniereReussite" = EXCLUDED."derniereReussite"
     `;
-    return { crees: candidates.size, reserves, aPlanifier, rattrapes, evalueJusqua: now };
+    return { crees: candidates.size, reserves, aPlanifier, rattrapes, evalueJusqua: now, dejaEnCours: false as const };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+}
+
+export async function reserverReportsPlanning(now = new Date()) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await runReportsPlanningTransaction(now);
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== "P2034" ||
+        attempt === 2
+      ) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+    }
+  }
+  throw new Error("Échec inattendu de la synchronisation du planning.");
 }
 
 export class ReportResourceConflict extends Error {

@@ -73,10 +73,20 @@ test("l'ouverture du planning synchronise les suites même sans cron", async (t)
   });
   assert.equal((await workAsyncStorage.run({ forceStatic: true }, () => synchroniserPlanning(request()))).status, 401);
   assert.equal((await workAsyncStorage.run({ forceStatic: true }, () => synchroniserPlanning(request(`truckslot_atelier_session=${dgToken}`)))).status, 403);
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(791631, 441)`;
+    const busy = await reserverReportsPlanning(now);
+    assert.equal(busy.dejaEnCours, true);
+    const response = await workAsyncStorage.run({ forceStatic: true }, () =>
+      synchroniserPlanning(request(`truckslot_atelier_session=${token}`))
+    );
+    assert.equal(response.status, 202);
+  });
   const response = await workAsyncStorage.run({ forceStatic: true }, () =>
     synchroniserPlanning(request(`truckslot_atelier_session=${token}`))
   );
   assert.equal(response.status, 200);
+  assert.equal((await reserverReportsPlanning(now)).dejaEnCours, false);
   const target = nextWorkshopDay(now);
   const report = await prisma.reportPlanning.findUniqueOrThrow({
     where: { sourceKey_dateDebut: { sourceKey: `rdv:${rdv.id}`, dateDebut: target.debut } },
@@ -186,7 +196,7 @@ test("reports : samedi vers lundi, conflits, absences, dossier bloqué et libér
   const simultaneous = await Promise.allSettled([
     reserverReportsPlanning(saturday), reserverReportsPlanning(saturday),
   ]);
-  assert.ok(simultaneous.some((result) => result.status === "fulfilled"));
+  assert.ok(simultaneous.every((result) => result.status === "fulfilled"));
   assert.equal(await prisma.reportPlanning.count({
     where: { sourceKey: `rdv:${blocked.id}`, dateDebut: monday.debut, statut: { not: "ANNULE" } },
   }), 1);

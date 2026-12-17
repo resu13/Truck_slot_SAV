@@ -32,13 +32,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Synchronisation réservée aux responsables et à l'accueil." }, { status: 403 });
     }
 
-    try {
-      await reserverReportsPlanning();
-    } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
-      await reserverReportsPlanning();
-    }
-    return NextResponse.json({ success: true });
+    const result = await reserverReportsPlanning();
+    return NextResponse.json(
+      { success: true, dejaEnCours: result.dejaEnCours },
+      { status: result.dejaEnCours ? 202 : 200 }
+    );
   } catch (error) {
     console.error("Erreur de synchronisation des suites du planning:", error);
     return NextResponse.json({ error: "Impossible de synchroniser les suites du planning." }, { status: 503 });

@@ -7,13 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { AtelierRole } from "@/lib/auth/atelier-role";
+import { calculerDureeProposee, GAMMES_MAN, gammeDepuisModele, operationsAutorisees, type GammeMan } from "@/lib/man-authorized-reference";
 import { pointageColor } from "@/modules/sav/services/pointage-progress";
 
 type Zone = { id: string; nom: string; type: "TRAVEE" | "POSTE" | "FOSSE"; pointages: Pointage[]; rendezVousActuels: string[] };
-type Camion = { id: string; immatriculation: string; vin: string | null; marque: string; modele: string; client: { raisonSociale: string } };
+type Camion = { id: string; immatriculation: string; vin: string | null; marque: string; modele: string; longueurType: "SOLO" | "ATTELE"; client: { raisonSociale: string } };
 type RendezVous = {
   id: string; numeroTicket: string; statut: string; typeIntervention: string; descriptionPanne: string;
   tempsPrevuRdvMin: number; dateDebut: string; heureRestitutionPrevue: string | null;
+  configurationArrivee: "SOLO" | "ATTELE";
   camion: Camion;
 };
 type Pointage = {
@@ -25,7 +27,7 @@ type Pointage = {
   camion: Camion; zone: { id: string; nom: string; type: string };
 };
 type Snapshot = { zones: Zone[]; pointages: Pointage[]; rendezVous: RendezVous[]; camions: Camion[]; seuilVerificationHeures: number };
-type EntryForm = { zoneId: string; estimate: string };
+type EntryForm = { zoneId: string; estimate: string; gamme: GammeMan | ""; operations: string[] };
 
 const zoneLabels = { TRAVEE: "Travée", POSTE: "Poste", FOSSE: "Fosse" };
 const fmt = (minutes: number) => `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
@@ -134,7 +136,7 @@ export default function PointageClient({
   function defaultForm(id: string, rendezVousId?: string | null, camionId?: string): EntryForm {
     const existing = forms[id];
     if (existing) return existing;
-    return { zoneId: snapshot?.zones.find((zone) => !isZoneUnavailable(zone, rendezVousId, camionId))?.id ?? "", estimate: "" };
+    return { zoneId: snapshot?.zones.find((zone) => !isZoneUnavailable(zone, rendezVousId, camionId))?.id ?? "", estimate: "", gamme: "", operations: [] };
   }
 
   async function send(payload: Record<string, unknown>) {
@@ -174,6 +176,8 @@ export default function PointageClient({
     void send({
       action: "ENTRER", ...(rendezVousId ? { rendezVousId } : { camionId, typeIntervention }),
       zoneId: form.zoneId, estimationMin: Number(form.estimate),
+      ...(form.gamme ? { gammeMan: form.gamme } : {}),
+      ...(form.operations.length ? { codesOperations: form.operations } : {}),
       ...(previous ? { transitionPointageId: previous.id } : {}),
     });
   }
@@ -276,12 +280,46 @@ export default function PointageClient({
               const selectedZone = snapshot?.zones.find((zone) => zone.id === form.zoneId);
               const typeIntervention = rdv?.typeIntervention ?? interventionTypes[camion.id] ?? previous?.typeIntervention ?? "URGENCE";
               const differentDossier = Boolean(previous?.rendezVousId && previous.rendezVousId !== rdv?.id);
+              const gammeModele = gammeDepuisModele(camion.modele);
+              const gamme = gammeModele ?? (form.gamme || null);
+              const attele = (rdv?.configurationArrivee ?? camion.longueurType) === "ATTELE";
+              const operations = operationsAutorisees(gamme);
+              const proposition = calculerDureeProposee({ codesOperations: form.operations, gamme, estAttele: attele });
               return <article key={key} className="rounded-xl border border-slate-200 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div><h3 className="text-lg font-extrabold text-[#1e3a5f]">{camion.immatriculation}</h3><p className="text-sm text-slate-600">{camion.marque} {camion.modele} · {camion.client.raisonSociale}</p><p className="text-xs text-slate-500">{rdv ? `${rdv.numeroTicket} · ${rdv.typeIntervention} · RDV ${rdv.tempsPrevuRdvMin} min` : "Sans dossier pointable"}</p></div>
                   {rdv && <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">{rdv.statut}</span>}
                 </div>
                 {rdv?.descriptionPanne && <p className="mt-2 line-clamp-2 text-sm text-slate-600">{rdv.descriptionPanne}</p>}
+                <p className="mt-2 text-xs font-semibold text-slate-700">{camion.modele} · {attele ? "Attelé" : "Solo"}{camion.vin?.trim().toUpperCase().startsWith("WMA") ? " · Constructeur MAN détecté (à confirmer)" : ""}</p>
+                <label className="mt-2 block text-xs font-semibold text-slate-700">
+                  Gamme MAN {gammeModele ? "(issue du modèle enregistré)" : "(facultative, à confirmer)"}
+                  <Select aria-label="Gamme MAN" value={gamme ?? ""} disabled={!canEstimate || Boolean(gammeModele)} onChange={(event) => {
+                    const selected = GAMMES_MAN.find((item) => item === event.target.value) ?? "";
+                    setForms((values) => ({ ...values, [key]: { ...form, gamme: selected, operations: [] } }));
+                  }}>
+                    <option value="">Non précisée</option>{GAMMES_MAN.map((item) => <option key={item} value={item}>{item}</option>)}
+                  </Select>
+                </label>
+                <fieldset className="mt-3 space-y-2 rounded-lg border border-slate-200 p-3" disabled={!canEstimate}>
+                  <legend className="px-1 text-xs font-bold text-slate-700">Opérations du référentiel atelier · proposition</legend>
+                  <div className="max-h-40 space-y-2 overflow-y-auto">
+                    {operations.map((operation) => <label key={operation.codeOperation} className="flex items-start gap-2 text-xs text-slate-700">
+                      <input type="checkbox" checked={form.operations.includes(operation.codeOperation)} onChange={(event) => setForms((values) => ({
+                        ...values, [key]: { ...form, operations: event.target.checked
+                          ? [...form.operations, operation.codeOperation]
+                          : form.operations.filter((code) => code !== operation.codeOperation) },
+                      }))} />
+                      <span>{operation.codeOperation} · {operation.libelle} · {operation.dureeMinutes} min ({fmt(operation.dureeMinutes)}){operation.majorationAttelageMinutes > 0 ? ` · Attelé +${operation.majorationAttelageMinutes} min` : ""}</span>
+                    </label>)}
+                    {operations.length === 0 && <p className="text-xs text-slate-500">Aucune opération autorisée pour cette gamme.</p>}
+                  </div>
+                  {proposition.dureeMinutes !== null && <>
+                    <p className="text-xs text-slate-700">Proposition : {proposition.dureeMinutes} min · {proposition.operationsRetenues.map((operation) => operation.codeOperation).join(", ")}{attele ? " · majorations attelé incluses" : ""}</p>
+                    {proposition.dureeMinutes > 1440 && <p className="text-xs text-red-700">La proposition dépasse la limite de 1 440 minutes. Saisissez une estimation adaptée.</p>}
+                    <Button type="button" variant="outline" size="sm" disabled={proposition.dureeMinutes > 1440} onClick={() => setForms((values) => ({ ...values, [key]: { ...form, estimate: String(proposition.dureeMinutes) } }))}>Appliquer l&apos;estimation proposée ({proposition.dureeMinutes} min)</Button>
+                  </>}
+                </fieldset>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <Select aria-label="Zone d'entrée" value={form.zoneId} disabled={!canEstimate} onChange={(event) => setForms((values) => ({ ...values, [key]: { ...form, zoneId: event.target.value } }))}>
                     <option value="">Zone…</option>{snapshot?.zones.map((zone) => <option key={zone.id} value={zone.id} disabled={isZoneUnavailable(zone, rdv?.id, camion.id)}>{zoneLabels[zone.type]} · {zone.nom}{isZoneUnavailable(zone, rdv?.id, camion.id) ? " · Occupée" : ""}</option>)}

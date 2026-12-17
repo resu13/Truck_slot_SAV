@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { ModeleManInput } from "@/components/ModeleManInput";
 import type { StepVehiculeData } from "../types";
 
 interface Props {
@@ -361,12 +362,14 @@ export function StepVehicule({ initialData, onNext }: Props) {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Modèle *</Label>
-                  <Input
-                    placeholder="Ex : T480, FH500"
+                  <Label htmlFor="reservation-modele">Gamme / modèle *</Label>
+                  <ModeleManInput
+                    id="reservation-modele"
+                    placeholder="Ex : TGX 18.510"
                     value={form.modele}
                     onChange={(e) => setForm({ ...form, modele: e.target.value })}
                   />
+                  <p className="text-xs text-slate-500">Choisissez une gamme MAN ou saisissez un modèle librement.</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>VIN (optionnel)</Label>

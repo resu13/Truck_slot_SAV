@@ -17,6 +17,7 @@ import {
 import { pointageActionSchema, pointageConfigSchema } from "@/modules/sav/schemas/pointage";
 import { findTechnicianConflicts, occupyingAppointments } from "@/lib/workshop-occupancy";
 import { assertReportResourcesAvailable, ReportResourceConflict } from "@/lib/planning-reports";
+import { calculerDureeProposee, gammeDepuisModele } from "@/lib/man-authorized-reference";
 
 const activeStatuses: StatutPointageZone[] = ["EN_COURS", "A_VERIFIER"];
 
@@ -78,17 +79,24 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Accès au pointage non autorisé." }, { status: 403 });
     }
 
-    const config = await prisma.configurationPointage.upsert({
-      where: { id: 1 },
-      create: { id: 1 },
-      update: {},
-      select: { seuilVerificationHeures: true },
-    });
+    const config = canEditSavPointages(auth.user.role)
+      ? await prisma.configurationPointage.upsert({
+          where: { id: 1 },
+          create: { id: 1 },
+          update: {},
+          select: { seuilVerificationHeures: true },
+        })
+      : await prisma.configurationPointage.findUnique({
+          where: { id: 1 }, select: { seuilVerificationHeures: true },
+        });
+    if (!config) throw new Error("Configuration de pointage introuvable.");
     const seuil = new Date(Date.now() - config.seuilVerificationHeures * 60 * 60 * 1000);
-    await prisma.pointageZone.updateMany({
-      where: { statut: "EN_COURS", entreeAt: { lt: seuil } },
-      data: { statut: "A_VERIFIER" },
-    });
+    if (canEditSavPointages(auth.user.role)) {
+      await prisma.pointageZone.updateMany({
+        where: { statut: "EN_COURS", entreeAt: { lt: seuil } },
+        data: { statut: "A_VERIFIER" },
+      });
+    }
 
     const now = new Date();
     const recherche = request.nextUrl.searchParams.get("q")?.trim() ?? "";
@@ -124,9 +132,10 @@ export async function GET(request: NextRequest) {
           dateFin: true,
           heureRestitutionPrevue: true,
           heureArriveeAtelier: true,
+          configurationArrivee: true,
           camion: {
             select: {
-              id: true, immatriculation: true, vin: true, marque: true, modele: true,
+              id: true, immatriculation: true, vin: true, marque: true, modele: true, longueurType: true,
               client: { select: { raisonSociale: true } },
             },
           },
@@ -145,7 +154,7 @@ export async function GET(request: NextRequest) {
         orderBy: { updatedAt: "desc" },
         take: 80,
         select: {
-          id: true, immatriculation: true, vin: true, marque: true, modele: true,
+          id: true, immatriculation: true, vin: true, marque: true, modele: true, longueurType: true,
           client: { select: { raisonSociale: true } },
         },
       }),
@@ -158,11 +167,16 @@ export async function GET(request: NextRequest) {
         select: { id: true, rendezVousId: true, camionId: true, zoneId: true, traveeId: true },
       }),
     ]);
+    const pointagesVisibles = pointages.map((pointage) =>
+      pointage.statut === "EN_COURS" && pointage.entreeAt < seuil
+        ? { ...pointage, statut: StatutPointageZone.A_VERIFIER }
+        : pointage
+    );
 
     return NextResponse.json({
       zones: zones.map((zone) => ({
         ...zone,
-        pointages: pointages.filter((pointage) =>
+        pointages: pointagesVisibles.filter((pointage) =>
           pointage.zoneId === zone.id || (zone.traveeId !== null && pointage.zone.traveeId === zone.traveeId)
         ),
         rendezVousActuels: [
@@ -174,7 +188,7 @@ export async function GET(request: NextRequest) {
             .map((report) => report.rendezVousId ?? `camion:${report.camionId}`),
         ],
       })),
-      pointages,
+      pointages: pointagesVisibles,
       rendezVous,
       camions,
       seuilVerificationHeures: config.seuilVerificationHeures,
@@ -267,12 +281,14 @@ export async function POST(request: NextRequest) {
           throw new Error("RDV_NON_POINTABLE");
         }
         const camionId = rdv?.camionId ?? data.camionId!;
-        let attele = rdv?.configurationArrivee === "ATTELE";
-        if (!rdv) {
-          const camion = await tx.camion.findUnique({ where: { id: camionId }, select: { id: true, longueurType: true } });
-          if (!camion) throw new Error("CAMION_INCONNU");
-          attele = camion.longueurType === "ATTELE";
-        }
+        const camion = await tx.camion.findUnique({ where: { id: camionId }, select: { modele: true, longueurType: true } });
+        if (!camion) throw new Error("CAMION_INCONNU");
+        const attele = rdv ? rdv.configurationArrivee === "ATTELE" : camion.longueurType === "ATTELE";
+        const gamme = gammeDepuisModele(camion.modele);
+        if (gamme && data.gammeMan && gamme !== data.gammeMan) throw new Error("GAMME_INCOMPATIBLE");
+        if (calculerDureeProposee({
+          codesOperations: data.codesOperations ?? [], gamme: gamme ?? data.gammeMan, estAttele: attele,
+        }).codesIgnores.length) throw new Error("OPERATION_INCOMPATIBLE");
         if (zone.traveeId && (!zone.travee?.estActive || (attele && !zone.travee.accepteAttele))) {
           throw new Error("TRAVEE_INCOMPATIBLE");
         }
@@ -575,6 +591,8 @@ export async function POST(request: NextRequest) {
       const errors: Record<string, [number, string]> = {
         EMPLACEMENT_OCCUPE: [409, "Cet emplacement est déjà affecté à un autre dossier ou véhicule. Choisissez un emplacement libre."],
         TRAVEE_INCOMPATIBLE: [409, "Cette travée est inactive ou incompatible avec le véhicule."],
+        GAMME_INCOMPATIBLE: [400, "La gamme sélectionnée ne correspond pas au modèle du véhicule."],
+        OPERATION_INCOMPATIBLE: [400, "Une opération sélectionnée n'est pas compatible avec la gamme du véhicule."],
         ZONE_INCONNUE: [404, "Zone introuvable ou inactive."],
         RDV_INCONNU: [404, "Rendez-vous introuvable."],
         RDV_NON_POINTABLE: [409, "Ce rendez-vous n'est pas dans un statut autorisant le pointage."],

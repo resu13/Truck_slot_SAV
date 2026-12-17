@@ -23,6 +23,7 @@ const { GET: exportCsv } = await import("../src/modules/sav/actions/export.ts");
 const { GET: analytics } = await import("../src/modules/sav/kpi/analytics.ts");
 const { createAtelierToken } = await import("../src/lib/auth/atelier-token.ts");
 const { pointageColor } = await import("../src/modules/sav/services/pointage-progress.ts");
+const { OPERATIONS_DUREES_AUTORISEES } = await import("../src/lib/man-authorized-reference.ts");
 
 const suffix = randomUUID();
 const client = await prisma.client.create({
@@ -86,6 +87,35 @@ test("droits : estimation réservée au chef, consultation DG et accueil", async
   assert.equal((await request(POST, "/api/sav/pointage", "DIRECTEUR_GENERAL", payload)).status, 403);
   assert.equal((await request(POST, "/api/sav/pointage", "RECEPTIONNAIRE", payload)).status, 403);
   assert.equal((await request(POST, "/api/sav/pointage", "DIRECTEUR_SAV", payload)).status, 403);
+});
+
+test("opérations proposées : validation serveur, estimation libre du chef et lecture DG sans écriture", async () => {
+  await prisma.camion.update({ where: { id: trucks[0].id }, data: { modele: "TGX 18.510", longueurType: "ATTELE" } });
+  const base = { action: "ENTRER", camionId: trucks[0].id, zoneId: zones[0].id, estimationMin: 137 };
+  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { ...base, codesOperations: ["INCONNUE"] })).status, 400);
+  const operation = OPERATIONS_DUREES_AUTORISEES.find((item) => item.codeOperation === "MAN-DIAG-01");
+  const allowed = operation.autorise;
+  try {
+    operation.autorise = false;
+    assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { ...base, codesOperations: [operation.codeOperation] })).status, 400);
+  } finally {
+    operation.autorise = allowed;
+  }
+  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { ...base, codesOperations: ["MAN-ENT-04"] })).status, 400);
+  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { ...base, gammeMan: "TGE", codesOperations: ["MAN-ENT-04"] })).status, 400);
+  const started = await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { ...base, codesOperations: ["MAN-ENT-02"] });
+  assert.equal(started.status, 200);
+  const entry = (await started.json()).pointage;
+  assert.equal(entry.estimationInitialeMin, 137);
+  await prisma.pointageZone.update({ where: { id: entry.id }, data: { entreeAt: new Date(Date.now() - 73 * 3_600_000) } });
+  const dg = await request(GET, "/api/sav/pointage", "DIRECTEUR_GENERAL");
+  assert.equal(dg.status, 200);
+  assert.equal((await dg.json()).pointages.find((item) => item.id === entry.id).statut, "A_VERIFIER");
+  assert.equal((await prisma.pointageZone.findUniqueOrThrow({ where: { id: entry.id } })).statut, "EN_COURS");
+  assert.equal((await request(GET, "/api/sav/pointage", "CHEF_ATELIER")).status, 200);
+  assert.equal((await prisma.pointageZone.findUniqueOrThrow({ where: { id: entry.id } })).statut, "A_VERIFIER");
+  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: entry.id })).status, 200);
+  await prisma.camion.update({ where: { id: trucks[0].id }, data: { modele: "Test", longueurType: "SOLO" } });
 });
 
 test("un camion sans dossier utilise le même pointage, avec révision, audit et déplacement", async () => {
