@@ -185,13 +185,9 @@ async function HistoriqueContent({
               {rdvs.map((rdv) => (
                 <tr key={rdv.id} className="align-top hover:bg-slate-50">
                   <td className="px-4 py-3">
-                    {user.role === "DIRECTEUR_GENERAL" ? (
-                      <span className="font-mono font-bold text-[#0F172A]">{rdv.numeroTicket}</span>
-                    ) : (
-                      <Link href={`/rdv/${rdv.tokenAnnulation}`} className="font-mono font-bold text-[#0F172A] underline decoration-slate-300 underline-offset-2">
-                        {rdv.numeroTicket}
-                      </Link>
-                    )}
+                    <Link href={`/atelier/historique/${encodeURIComponent(rdv.id)}`} className="font-mono font-bold text-[#0F172A] underline decoration-slate-300 underline-offset-2" aria-label={`Ouvrir le dossier ${rdv.numeroTicket}`}>
+                      {rdv.numeroTicket}
+                    </Link>
                     <p className="mt-1 whitespace-nowrap text-xs text-slate-600">
                       {dateHeure(rdv.dateDebut, { dateStyle: "medium" })} · {dateHeure(rdv.dateDebut, { hour: "2-digit", minute: "2-digit" })}
                     </p>

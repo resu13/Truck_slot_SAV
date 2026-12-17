@@ -47,7 +47,26 @@ async function BonSortieContent({
   const html = genererBonSortieHTML(rdv);
 
   return (
-    <div className="min-h-screen bg-slate-100 py-8 px-4">
+    <div className="bon-sortie-page min-h-screen bg-slate-100 py-8 px-4">
+      <style>{`
+        @page { size: A4; margin: 8mm; }
+        @media print {
+          .bon-sortie-page { min-height: 0; padding: 0; background: white; }
+          #bon-sortie-document {
+            width: 194mm;
+            zoom: var(--bon-sortie-scale, 1);
+            overflow-wrap: anywhere;
+          }
+          #bon-sortie-document > div {
+            max-width: none !important;
+            padding: 8px !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            font-size: 12px;
+            line-height: 1.25;
+          }
+        }
+      `}</style>
       <div className="max-w-3xl mx-auto mb-4 flex items-center justify-between no-print">
         <Link href={`/rdv/${token}`}>
           <Button variant="outline">
@@ -58,7 +77,7 @@ async function BonSortieContent({
         <PrintButton />
       </div>
 
-      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <div id="bon-sortie-document" dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   );
 }

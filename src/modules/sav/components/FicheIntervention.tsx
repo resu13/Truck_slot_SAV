@@ -36,7 +36,7 @@ export function FicheIntervention({
   open: boolean;
   mecaniciens: AtelierMecanicien[];
   travees: AtelierTravee[];
-  rdvs: AtelierRdv[];
+  rdvs: Pick<AtelierRdv, "id" | "mecanicienId" | "statut" | "dateDebut" | "dateFin">[];
   onOpenChange: (open: boolean) => void;
   onStatutUpdated: () => void;
   onAffectationUpdated: () => void;
