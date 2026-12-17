@@ -22,7 +22,7 @@ export function LoginForm() {
           <div className="flex items-center gap-3">
             <CompanyLogo />
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-300">TruckSlot · SAV</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-300">SAV MAN</p>
               <h1 className="text-xl font-bold">Atelier MAN</h1>
             </div>
           </div>

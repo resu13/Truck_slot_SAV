@@ -31,7 +31,7 @@ function NavbarContent({ pathname }: { pathname: string | null }) {
         <Link href="/" className="flex min-w-0 items-center gap-3">
           <CompanyLogo />
           <span className="text-base font-extrabold tracking-tight sm:text-lg">
-            TruckSlot SAV MAN
+            SAV MAN
           </span>
         </Link>
 

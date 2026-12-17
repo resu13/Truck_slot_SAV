@@ -57,7 +57,7 @@ export default function SatisfactionClient({ token }: { token: string }) {
             Enquête de satisfaction
           </CardTitle>
           <CardDescription>
-            Comment s&apos;est passée votre prise en charge à l&apos;atelier TruckSlot SAV ?
+            Comment s&apos;est passée votre prise en charge à l&apos;atelier SAV MAN ?
           </CardDescription>
         </CardHeader>
         <CardContent>

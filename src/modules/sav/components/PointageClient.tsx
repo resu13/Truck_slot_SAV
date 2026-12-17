@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowRightLeft, Check, Clock3, RefreshCw, Search, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,9 +70,6 @@ export default function PointageClient({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [zoneNom, setZoneNom] = useState("");
-  const [zoneType, setZoneType] = useState<"POSTE" | "FOSSE">("POSTE");
-  const [seuilVerification, setSeuilVerification] = useState("12");
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
     try {
@@ -85,7 +82,6 @@ export default function PointageClient({
       setSnapshot(data);
       setLoadedSearch(search);
       setFailedSearch(null);
-      setSeuilVerification(String(data.seuilVerificationHeures));
     } catch (caught) {
       if (currentRequest === requestId.current) {
         setFailedSearch(search);
@@ -193,40 +189,6 @@ export default function PointageClient({
     if (!fields) return;
     const value = fields.champ.endsWith("At") ? new Date(fields.valeur).toISOString() : fields.valeur;
     void send({ action: "CORRIGER", pointageId: entry.id, champ: fields.champ, nouvelleValeur: value, motif: fields.motif });
-  }
-
-  async function createZone() {
-    setError(null);
-    try {
-      const response = await fetch("/api/sav/pointage/zones", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nom: zoneNom, type: zoneType }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Création impossible.");
-      setZoneNom("");
-      await load();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Création impossible.");
-    }
-  }
-
-  async function saveThreshold() {
-    if (!canConfigure) return;
-    setError(null);
-    try {
-      const response = await fetch("/api/sav/pointage", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ seuilVerificationHeures: Number(seuilVerification) }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "Mise à jour impossible.");
-      await load();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Mise à jour impossible.");
-    }
   }
 
   return (
@@ -342,21 +304,6 @@ export default function PointageClient({
           {query.trim() && loadedSearch === query.trim() && snapshot?.camions.length === 80 && <p className="mt-2 text-xs text-slate-500">Les 80 derniers camions correspondants sont affichés. Précisez la recherche si nécessaire.</p>}
         </section>
 
-        <details className="rounded-xl border border-slate-200 bg-white p-4">
-          <summary className="cursor-pointer font-bold text-slate-800">Configuration responsable · zones et oubli de pointage</summary>
-          {!canConfigure && <p className="mt-2 text-sm text-slate-600">Configuration réservée au Chef d’atelier et au Directeur SAV.</p>}
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-              <p className="text-sm font-semibold">Ajouter une zone</p>
-              <div className="flex flex-wrap gap-2"><Select value={zoneType} disabled={!canConfigure} onChange={(event) => setZoneType(event.target.value as "POSTE" | "FOSSE")} className="w-auto"><option value="POSTE">Poste</option><option value="FOSSE">Fosse</option></Select><Input value={zoneNom} disabled={!canConfigure} onChange={(event) => setZoneNom(event.target.value)} placeholder="Ex. Poste diagnostic 1" className="min-w-[180px] flex-1" /><Button disabled={!canConfigure || !zoneNom.trim()} onClick={() => void createZone()}>Ajouter</Button></div>
-            </div>
-            <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-              <p className="text-sm font-semibold">Seuil « à vérifier »</p>
-              <div className="flex gap-2"><Input type="number" min={1} max={72} value={seuilVerification} disabled={!canConfigure} onChange={(event) => setSeuilVerification(event.target.value)} aria-label="Seuil en heures" /><Button variant="outline" disabled={!canConfigure} onClick={() => void saveThreshold()}>Enregistrer ({seuilVerification} h)</Button></div>
-            </div>
-          </div>
-        </details>
-
         <section className="space-y-3">
           <div className="flex items-end justify-between"><div><h2 className="text-lg font-bold text-slate-900">Camions en zone ({active.length})</h2><p className="text-xs text-slate-500">Chronomètres actualisés chaque seconde · rafraîchissement du statut toutes les 20 s</p></div></div>
           {active.map((entry) => {
@@ -413,7 +360,7 @@ export default function PointageClient({
           {active.length === 0 && <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">Aucun camion actuellement en zone.</div>}
         </section>
 
-        <p className="flex items-center justify-center gap-2 text-xs text-slate-500"><Clock3 className="h-3.5 w-3.5" /> Données issues du pointage déclaratif TruckSlot. {canRegulate && <Link className="font-semibold text-blue-700" href="/sav/directeur">Voir le cockpit <ArrowRightLeft className="inline h-3 w-3" /></Link>}</p>
+        <p className="flex items-center justify-center gap-2 text-xs text-slate-500"><Clock3 className="h-3.5 w-3.5" /> Données issues du pointage déclaratif SAV MAN. {canRegulate && <Link className="font-semibold text-blue-700" href="/sav/directeur">Voir le cockpit <ArrowRightLeft className="inline h-3 w-3" /></Link>}</p>
       </div>
   );
 }

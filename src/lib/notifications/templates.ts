@@ -132,7 +132,7 @@ function createEmail(p: TemplateParams, spec: EmailSpec) {
 
 export const templates = {
   confirmationRDV: (p: TemplateParams) => ({
-    sms: `Bonjour ${p.nomClient}, votre RDV pour le camion ${p.immatriculation} est confirmé le ${p.dateHeureFormatee} à l'atelier TruckSlot (${p.adresseAtelier}). Ticket : ${p.numeroTicket}. Annulation : ${p.lienAnnulation ?? ""}`,
+    sms: `Bonjour ${p.nomClient}, votre RDV pour le camion ${p.immatriculation} est confirmé le ${p.dateHeureFormatee} à l'atelier SAV MAN (${p.adresseAtelier}). Ticket : ${p.numeroTicket}. Annulation : ${p.lienAnnulation ?? ""}`,
     email: createEmail(p, {
       subject: `[SAV Atelier MAN] Confirmation du rendez-vous ${p.numeroTicket}`,
       title: "Votre rendez-vous est confirmé",
@@ -173,7 +173,7 @@ export const templates = {
   }),
 
   annulationRDV: (p: TemplateParams) => ({
-    sms: `Votre rendez-vous TruckSlot ${p.numeroTicket} pour le camion ${p.immatriculation}, prévu le ${p.dateHeureFormatee}, a été annulé. Pour toute question : ${p.adresseAtelier}.`,
+    sms: `Votre rendez-vous SAV MAN ${p.numeroTicket} pour le camion ${p.immatriculation}, prévu le ${p.dateHeureFormatee}, a été annulé. Pour toute question : ${p.adresseAtelier}.`,
     email: createEmail(p, {
       subject: `[SAV Atelier MAN] Annulation du rendez-vous ${p.numeroTicket}`,
       title: "Votre rendez-vous a été annulé",
@@ -189,7 +189,7 @@ export const templates = {
   }),
 
   rappelJMoinsUn: (p: TemplateParams) => ({
-    sms: `Rappel TruckSlot : votre camion ${p.immatriculation} est attendu demain (${p.dateHeureFormatee}). Adresse : ${p.adresseAtelier}. Réf : ${p.numeroTicket}.`,
+    sms: `Rappel SAV MAN : votre camion ${p.immatriculation} est attendu demain (${p.dateHeureFormatee}). Adresse : ${p.adresseAtelier}. Réf : ${p.numeroTicket}.`,
     email: createEmail(p, {
       subject: `[SAV Atelier MAN] Rappel de votre rendez-vous demain — ${p.numeroTicket}`,
       title: "Rappel : votre rendez-vous est prévu demain",
@@ -205,8 +205,8 @@ export const templates = {
   }),
 
   camionPret: (p: TemplateParams) => ({
-    sms: `Votre camion ${p.immatriculation} est prêt à l'atelier TruckSlot (${p.adresseAtelier}). Vous pouvez venir le récupérer. Ticket : ${p.numeroTicket}.`,
-    whatsapp: `TruckSlot SAV : Votre camion ${p.immatriculation} est prêt à l'atelier (${p.adresseAtelier}). Ticket : ${p.numeroTicket}.`,
+    sms: `Votre camion ${p.immatriculation} est prêt à l'atelier SAV MAN (${p.adresseAtelier}). Vous pouvez venir le récupérer. Ticket : ${p.numeroTicket}.`,
+    whatsapp: `SAV MAN : Votre camion ${p.immatriculation} est prêt à l'atelier (${p.adresseAtelier}). Ticket : ${p.numeroTicket}.`,
     email: createEmail(p, {
       subject: `[SAV Atelier MAN] Votre véhicule est prêt — ${p.numeroTicket}`,
       title: "Votre véhicule est prêt pour le retrait",

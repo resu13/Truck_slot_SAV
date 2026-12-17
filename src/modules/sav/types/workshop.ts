@@ -5,6 +5,12 @@ export interface AtelierTravee {
   estActive: boolean;
 }
 
+export interface AtelierZone {
+  id: string;
+  nom: string;
+  type: "POSTE" | "FOSSE";
+}
+
 export interface AtelierMecanicien {
   id: string;
   nom: string;
@@ -85,7 +91,7 @@ export interface AtelierPointageActif {
   entreeAt: string;
   estimationCouranteMin: number;
   typeIntervention: string;
-  zone: { nom: string; type: "TRAVEE" | "POSTE" | "FOSSE"; traveeId: string | null };
+  zone: { id: string; nom: string; type: "TRAVEE" | "POSTE" | "FOSSE"; traveeId: string | null };
   camion: { immatriculation: string; longueurType: "SOLO" | "ATTELE"; client: { typeContrat: AtelierRdv["client"]["typeContrat"] } };
   rendezVous: { numeroTicket: string; configurationArrivee: string; statut: string; typeIntervention: string } | null;
 }

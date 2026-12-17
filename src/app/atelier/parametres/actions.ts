@@ -1,6 +1,6 @@
 "use server";
 
-import { Prisma, Specialite } from "@prisma/client";
+import { Prisma, Specialite, TypeZoneAtelier } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -15,6 +15,13 @@ const traveeSchema = z.object({
   nom: z.string().trim().min(2, "Le nom doit contenir au moins 2 caractères.").max(100),
   accepteAttele: z.boolean(),
   estActive: z.boolean(),
+});
+
+const zoneSchema = z.object({
+  id: z.string().optional(),
+  nom: z.string().trim().min(1, "Le nom est obligatoire.").max(80),
+  type: z.enum([TypeZoneAtelier.POSTE, TypeZoneAtelier.FOSSE]),
+  active: z.boolean(),
 });
 
 const mecanicienSchema = z.object({
@@ -109,8 +116,17 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
         if (report) throw new Error("TRAVEE_OCCUPEE");
       }
 
-      if (id) await tx.travee.update({ where: { id }, data: values });
-      else await tx.travee.create({ data: values });
+      const saved = id
+        ? await tx.travee.update({ where: { id }, data: values })
+        : await tx.travee.create({ data: values });
+      const zone = await tx.zoneAtelier.findFirst({ where: { traveeId: saved.id, type: "TRAVEE" } });
+      if (zone) {
+        await tx.zoneAtelier.update({ where: { id: zone.id }, data: { nom: saved.nom, active: saved.estActive } });
+      } else {
+        await tx.zoneAtelier.create({
+          data: { nom: saved.nom, type: "TRAVEE", traveeId: saved.id, active: saved.estActive },
+        });
+      }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     revalidateSettings();
     return { ok: true, message: "Travée enregistrée." };
@@ -118,6 +134,85 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
     if (error instanceof Error && error.message === "TRAVEE_OCCUPEE") {
       return { ok: false, error: "Impossible de modifier cette travée : elle est occupée ou réservée." };
     }
+    return handlePrismaError(error);
+  }
+}
+
+export async function saveZone(data: FormData): Promise<SettingsActionResult> {
+  const authorizationError = await requireWorkshopConfiguration();
+  if (authorizationError) return authorizationError;
+
+  const parsed = zoneSchema.safeParse({
+    id: getId(data),
+    nom: getString(data, "nom"),
+    type: getString(data, "type"),
+    active: getBoolean(data, "active"),
+  });
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Données invalides." };
+
+  try {
+    const { id, ...values } = parsed.data;
+    await prisma.$transaction(async (tx) => {
+      if (id) {
+        const zone = await tx.zoneAtelier.findFirst({
+          where: { id, type: { in: [TypeZoneAtelier.POSTE, TypeZoneAtelier.FOSSE] } },
+          select: { id: true },
+        });
+        if (!zone) throw new Error("ZONE_INTROUVABLE");
+        if (!values.active) {
+          const [pointageActif, report] = await Promise.all([
+            tx.pointageZone.findFirst({
+              where: { zoneId: id, statut: { in: [...ACTIVE_POINTAGE_STATUSES] } },
+              select: { id: true },
+            }),
+            tx.reportPlanning.findFirst({
+              where: { zoneId: id, statut: "RESERVE", dateFin: { gt: new Date() } },
+              select: { id: true },
+            }),
+          ]);
+          if (pointageActif || report) throw new Error("ZONE_OCCUPEE");
+        }
+        await tx.zoneAtelier.update({ where: { id }, data: { nom: values.nom, active: values.active } });
+      } else {
+        await tx.zoneAtelier.create({ data: values });
+      }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    revalidateSettings();
+    revalidatePath("/sav/pointage");
+    return { ok: true, message: "Emplacement enregistré." };
+  } catch (error) {
+    if (error instanceof Error && error.message === "ZONE_OCCUPEE") {
+      return { ok: false, error: "Impossible de désactiver cet emplacement : il est occupé ou réservé." };
+    }
+    if (error instanceof Error && error.message === "ZONE_INTROUVABLE") {
+      return { ok: false, error: "Cet emplacement n'existe plus. Actualisez la page." };
+    }
+    return handlePrismaError(error);
+  }
+}
+
+export async function saveSeuilVerification(data: FormData): Promise<SettingsActionResult> {
+  const authorizationError = await requireWorkshopConfiguration();
+  if (authorizationError) return authorizationError;
+
+  const parsed = z.coerce
+    .number({ message: "Seuil invalide." })
+    .int("Le seuil doit être un nombre entier d'heures.")
+    .min(1, "Le seuil minimum est de 1 heure.")
+    .max(72, "Le seuil maximum est de 72 heures.")
+    .safeParse(getString(data, "seuilVerificationHeures"));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Seuil invalide." };
+
+  try {
+    await prisma.configurationPointage.upsert({
+      where: { id: 1 },
+      create: { id: 1, seuilVerificationHeures: parsed.data },
+      update: { seuilVerificationHeures: parsed.data },
+    });
+    revalidateSettings();
+    revalidatePath("/sav/pointage");
+    return { ok: true, message: "Seuil enregistré." };
+  } catch (error) {
     return handlePrismaError(error);
   }
 }

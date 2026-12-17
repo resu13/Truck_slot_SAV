@@ -69,11 +69,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Date invalide." }, { status: 400 });
     }
 
-    const [travees, rdvs, mecaniciens, reports, pointagesActifs] = await Promise.all([
+    const [travees, zones, rdvs, mecaniciens, reports, pointagesActifs] = await Promise.all([
       prisma.travee.findMany({
         where: { estActive: true },
         orderBy: { nom: "asc" },
         select: { id: true, nom: true, accepteAttele: true, estActive: true },
+      }),
+      prisma.zoneAtelier.findMany({
+        where: { active: true, type: { in: ["POSTE", "FOSSE"] } },
+        orderBy: [{ type: "asc" }, { nom: "asc" }],
+        select: { id: true, nom: true, type: true },
       }),
       prisma.rendezVous.findMany({
         where: {
@@ -117,7 +122,7 @@ export async function GET(request: NextRequest) {
             where: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] } },
             select: {
               id: true, rendezVousId: true, camionId: true, entreeAt: true, estimationCouranteMin: true, typeIntervention: true,
-              zone: { select: { nom: true, type: true, traveeId: true } },
+              zone: { select: { id: true, nom: true, type: true, traveeId: true } },
               camion: { select: {
                 immatriculation: true, longueurType: true,
                 client: { select: { typeContrat: true } },
@@ -142,7 +147,7 @@ export async function GET(request: NextRequest) {
           const { tokenAnnulation: _tokenAnnulation, ...rdv } = report.rendezVous;
           return { ...report, rendezVous: rdv };
         });
-    return NextResponse.json({ travees, rdvs: responseRdvs, mecaniciens, reports: responseReports, pointagesActifs });
+    return NextResponse.json({ travees, zones, rdvs: responseRdvs, mecaniciens, reports: responseReports, pointagesActifs });
   } catch (error) {
     console.error("Erreur GET /api/sav/rdv:", error);
     return NextResponse.json(

@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Nom ou type de zone invalide." }, { status: 400 });
     }
     if (parsed.data.type === "TRAVEE" && !parsed.data.traveeId) {
-      return NextResponse.json({ error: "Une travée TruckSlot doit être sélectionnée." }, { status: 400 });
+      return NextResponse.json({ error: "Une travée doit être sélectionnée." }, { status: 400 });
     }
     const zone = await prisma.zoneAtelier.create({
       data: {

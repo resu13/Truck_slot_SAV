@@ -27,15 +27,15 @@ export function StepConfirmation({ rdv }: { rdv: RdvConfirme }) {
     const ics = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//TruckSlot SAV//FR",
+      "PRODID:-//SAV MAN//FR",
       "BEGIN:VEVENT",
       `UID:${rdv.numeroTicket}@truckslot.sav`,
       `DTSTAMP:${fmt(new Date())}`,
       `DTSTART:${fmt(debut)}`,
       `DTEND:${fmt(fin)}`,
-      `SUMMARY:RDV Atelier TruckSlot - ${rdv.camion.immatriculation} (${rdv.numeroTicket})`,
+      `SUMMARY:RDV Atelier SAV MAN - ${rdv.camion.immatriculation} (${rdv.numeroTicket})`,
       `DESCRIPTION:Intervention : ${TYPES_INTERVENTION_LABELS[rdv.typeIntervention] ?? rdv.typeIntervention}`,
-      "LOCATION:Atelier TruckSlot SAV",
+      "LOCATION:Atelier SAV MAN",
       "END:VEVENT",
       "END:VCALENDAR",
     ].join("\r\n");

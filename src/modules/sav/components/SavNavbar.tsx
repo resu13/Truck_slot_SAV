@@ -40,7 +40,7 @@ export function SavNavbar({ userName, userRole }: { userName: string; userRole: 
       <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 lg:flex-nowrap">
         <div className="flex h-10 shrink-0 items-center gap-2 font-bold text-blue-50">
           <CompanyLogo />
-          <span className="whitespace-nowrap">TruckSlot SAV MAN</span>
+          <span className="whitespace-nowrap">SAV MAN</span>
         </div>
 
         <div className="order-3 w-full min-w-0 lg:order-none lg:w-auto lg:flex-1">

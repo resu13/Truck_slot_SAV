@@ -11,10 +11,13 @@ import {
   deleteIndisponibilite,
   saveMecanicien,
   saveTravee,
+  saveZone,
+  saveSeuilVerification,
   type SettingsActionResult,
 } from "./actions";
 
 type TraveeItem = { id: string; nom: string; accepteAttele: boolean; estActive: boolean };
+type ZoneItem = { id: string; nom: string; type: "POSTE" | "FOSSE"; active: boolean };
 type AbsenceItem = { id: string; dateDebut: string; dateFin: string; motif: string };
 type MecanicienItem = {
   id: string;
@@ -58,14 +61,18 @@ function formatDate(value: string): string {
 
 export function SettingsPanel({
   travees,
+  zones,
   mecaniciens,
   atelierNom,
   atelierAdresse,
   notificationsMode,
   horaires,
   durees,
+  seuilVerificationHeures,
 }: {
+  seuilVerificationHeures: number;
   travees: TraveeItem[];
+  zones: ZoneItem[];
   mecaniciens: MecanicienItem[];
   atelierNom: string;
   atelierAdresse: string;
@@ -132,14 +139,15 @@ export function SettingsPanel({
 
   return (
     <div className="space-y-6">
-      <section id="travees" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+      <section id="emplacements" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
         <div className="mb-5 flex items-start gap-3">
           <div className="rounded-xl bg-blue-50 p-2.5 text-[#1e3a5f]"><Wrench className="h-5 w-5" /></div>
           <div>
-            <h2 className="text-xl font-bold text-slate-900">Travées de l&apos;atelier</h2>
-            <p className="mt-1 text-sm text-slate-500">Les travées actives et compatibles sont proposées par le moteur de réservation.</p>
+            <h2 className="text-xl font-bold text-slate-900">Emplacements de l&apos;atelier · travées, postes et fosses</h2>
+            <p className="mt-1 text-sm text-slate-500">Les travées actives et compatibles sont proposées par le moteur de réservation ; les postes et fosses sont proposés au pointage.</p>
           </div>
         </div>
+        <h3 className="mb-3 font-semibold text-slate-800">Travées</h3>
 
         <form onSubmit={submit("new-travee", saveTravee)} className="mb-5 grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-[minmax(180px,1fr)_auto_auto_auto] md:items-end">
           <label className="space-y-1 text-sm font-medium text-slate-700">
@@ -182,6 +190,50 @@ export function SettingsPanel({
             );
           })}
           {travees.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-5 text-center text-sm text-slate-500">Aucune travée configurée.</p>}
+        </div>
+
+        <h3 className="mb-3 mt-8 font-semibold text-slate-800">Postes et fosses</h3>
+        <form onSubmit={submit("new-zone", saveZone)} className="mb-5 grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-[auto_minmax(180px,1fr)_auto_auto] md:items-end">
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            Type
+            <Select name="type" defaultValue="POSTE">
+              <option value="POSTE">Poste</option>
+              <option value="FOSSE">Fosse</option>
+            </Select>
+          </label>
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            Nouvel emplacement
+            <Input name="nom" required maxLength={80} placeholder="Ex. Poste diagnostic 1" />
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
+            <input name="active" type="checkbox" defaultChecked className="h-4 w-4 accent-[#1e3a5f]" />
+            Actif
+          </label>
+          <Button type="submit" disabled={busy}><Plus className="h-4 w-4" />Ajouter</Button>
+          <div className="md:col-span-4"><FeedbackMessage feedback={feedback["new-zone"]} /></div>
+        </form>
+        <div className="space-y-3">
+          {zones.map((zone) => {
+            const key = `zone-${zone.id}`;
+            return (
+              <form key={zone.id} onSubmit={submit(key, saveZone)} className="grid gap-3 rounded-xl border border-slate-200 p-4 md:grid-cols-[auto_minmax(180px,1fr)_auto_auto] md:items-end">
+                <input type="hidden" name="id" value={zone.id} />
+                <input type="hidden" name="type" value={zone.type} />
+                <p className="pb-2 text-sm font-semibold text-slate-700">{zone.type === "FOSSE" ? "Fosse" : "Poste"}</p>
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Nom
+                  <Input name="nom" required maxLength={80} defaultValue={zone.nom} />
+                </label>
+                <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
+                  <input name="active" type="checkbox" defaultChecked={zone.active} className="h-4 w-4 accent-[#1e3a5f]" />
+                  Actif
+                </label>
+                <Button type="submit" variant="outline" disabled={busy}>Enregistrer</Button>
+                <div className="md:col-span-4"><FeedbackMessage feedback={feedback[key]} /></div>
+              </form>
+            );
+          })}
+          {zones.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-5 text-center text-sm text-slate-500">Aucun poste ni fosse configuré.</p>}
         </div>
       </section>
 
@@ -331,6 +383,19 @@ export function SettingsPanel({
             </span>
             <p className="mt-3 text-xs text-slate-500">Valeur définie par la variable serveur NOTIFICATIONS_MODE.</p>
           </div>
+
+          <form onSubmit={submit("seuil", saveSeuilVerification)} className="rounded-xl border border-slate-200 p-4 lg:col-span-2">
+            <h3 className="flex items-center gap-2 font-semibold text-slate-900"><Clock3 className="h-4 w-4" />Seuil « pointage à vérifier »</h3>
+            <p className="mt-1 text-sm text-slate-500">Un pointage ouvert depuis plus de ce nombre d&apos;heures est marqué « à vérifier » automatiquement.</p>
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <label className="space-y-1 text-sm font-medium text-slate-700">
+                Heures (1 à 72)
+                <Input name="seuilVerificationHeures" type="number" min={1} max={72} step={1} required defaultValue={seuilVerificationHeures} className="w-32" />
+              </label>
+              <Button type="submit" disabled={busy}>Enregistrer</Button>
+            </div>
+            <div className="mt-2"><FeedbackMessage feedback={feedback.seuil} /></div>
+          </form>
 
           <div className="rounded-xl border border-slate-200 p-4 lg:col-span-2">
             <h3 className="flex items-center gap-2 font-semibold text-slate-900"><Clock3 className="h-4 w-4" />Horaires et durées standard</h3>

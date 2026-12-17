@@ -24,8 +24,12 @@ async function SettingsData() {
   if (!user) redirect("/atelier/login");
   if (!canConfigureSavWorkshop(user.role)) redirect("/sav/rdv");
   const maintenant = new Date();
-  const [travees, mecaniciens] = await Promise.all([
+  const [travees, zones, mecaniciens] = await Promise.all([
     prisma.travee.findMany({ orderBy: { nom: "asc" } }),
+    prisma.zoneAtelier.findMany({
+      where: { type: { in: ["POSTE", "FOSSE"] } },
+      orderBy: [{ type: "asc" }, { nom: "asc" }],
+    }),
     prisma.mecanicien.findMany({
       orderBy: { nom: "asc" },
       include: {
@@ -37,6 +41,10 @@ async function SettingsData() {
     }),
   ]);
   const notificationsMode = getNotificationsMode();
+  const configPointage = await prisma.configurationPointage.findUnique({
+    where: { id: 1 },
+    select: { seuilVerificationHeures: true },
+  });
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
@@ -44,12 +52,13 @@ async function SettingsData() {
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
         <h1 className="text-xl font-bold text-slate-900">Configuration des ressources atelier</h1>
         <nav aria-label="Sections de configuration" className="sticky top-0 z-10 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-          <a className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100" href="#travees">Travées</a>
+          <a className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100" href="#emplacements">Travées, postes et fosses</a>
           <a className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100" href="#equipe">Équipe technique</a>
           <a className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100" href="#configuration">Atelier & notifications</a>
         </nav>
         <SettingsPanel
           travees={travees.map(({ id, nom, accepteAttele, estActive }) => ({ id, nom, accepteAttele, estActive }))}
+          zones={zones.map(({ id, nom, type, active }) => ({ id, nom, type: type as "POSTE" | "FOSSE", active }))}
           mecaniciens={mecaniciens.map((mecanicien) => ({
             id: mecanicien.id,
             nom: mecanicien.nom,
@@ -67,6 +76,7 @@ async function SettingsData() {
           notificationsMode={notificationsMode}
           horaires={ATELIER_HORAIRES}
           durees={DUREES_INTERVENTION}
+          seuilVerificationHeures={configPointage?.seuilVerificationHeures ?? 12}
         />
       </main>
     </div>

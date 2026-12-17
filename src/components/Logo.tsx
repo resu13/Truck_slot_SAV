@@ -7,7 +7,7 @@ export function Logo({
     <span className="inline-flex items-center justify-center rounded-md bg-white px-2 py-1 shadow-xs">
       <img
         src="/logo.jpg"
-        alt="Logo TruckSlot SAV"
+        alt="Logo SAV MAN"
         className={className}
       />
     </span>

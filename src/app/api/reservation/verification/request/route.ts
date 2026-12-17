@@ -70,9 +70,9 @@ export async function POST(request: NextRequest) {
 
     const result = await envoyerEmailAtelier({
       to: email,
-      subject: "Code de vérification — réservation TruckSlot SAV",
+      subject: "Code de vérification — réservation SAV MAN",
       text: `Votre code de vérification est ${challenge.code}. Il expire dans 10 minutes et ne peut être utilisé qu’une seule fois.`,
-      html: `<p>Votre code de vérification TruckSlot SAV :</p><p style="font-size:28px;font-weight:700;letter-spacing:5px">${challenge.code}</p><p>Il expire dans 10 minutes et ne peut être utilisé qu’une seule fois.</p>`,
+      html: `<p>Votre code de vérification SAV MAN :</p><p style="font-size:28px;font-weight:700;letter-spacing:5px">${challenge.code}</p><p>Il expire dans 10 minutes et ne peut être utilisé qu’une seule fois.</p>`,
     });
     if (!result.success) {
       console.error("Échec d'envoi du code de vérification de réservation.");

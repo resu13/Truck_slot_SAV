@@ -29,7 +29,7 @@ export function CompanyFooter() {
     <footer className="border-t border-slate-200 bg-white px-4 py-8 text-xs leading-relaxed text-slate-600 sm:text-sm">
       <div className="mx-auto grid max-w-6xl gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         <div>
-          <h2 className="mb-1 font-semibold text-slate-800">TruckSlot SAV · MAN Truck &amp; Bus</h2>
+          <h2 className="mb-1 font-semibold text-slate-800">SAV MAN · MAN Truck &amp; Bus</h2>
           <p>{COMPANY_INFO.address}</p>
         </div>
         <div>

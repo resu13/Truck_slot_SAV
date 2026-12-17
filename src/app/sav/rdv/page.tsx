@@ -22,7 +22,7 @@ async function RdvContent() {
   if (!user) redirect("/atelier/login");
 
   return (
-    <SavPageShell title="Planning RDV" subtitle="Rendez-vous TruckSlot, arrivées, affectations et restitution prévue.">
+    <SavPageShell title="Planning RDV" subtitle="Rendez-vous SAV MAN, arrivées, affectations et restitution prévue.">
       {canAccessSavSection(user.role, "rdv")
         ? <AtelierDashboardPage
             canManage={canManageSavAppointments(user.role)}

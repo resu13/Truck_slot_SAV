@@ -100,7 +100,7 @@ export default function DgDashboard() {
           </div>
         </article>
       </section>
-      <p className="text-xs text-slate-500 print:hidden">Les durées réelles des sessions ouvertes sont calculées jusqu&apos;à l&apos;instant présent. Les urgences sans RDV sont exclues des heures prévues TruckSlot.</p>
+      <p className="text-xs text-slate-500 print:hidden">Les durées réelles des sessions ouvertes sont calculées jusqu&apos;à l&apos;instant présent. Les urgences sans RDV sont exclues des heures prévues SAV MAN.</p>
   </div>;
 }
 

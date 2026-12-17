@@ -12,7 +12,7 @@ import { FicheIntervention } from "./FicheIntervention";
 import { UrgenceForm } from "./UrgenceForm";
 import { DepassementsPlanning } from "./DepassementsPlanning";
 import { pointagesVisiblesSurDate } from "../services/planning-en-cours";
-import type { AtelierMecanicien, AtelierRdv, AtelierReport, AtelierTravee, AtelierPointageActif } from "../types";
+import type { AtelierMecanicien, AtelierRdv, AtelierReport, AtelierTravee, AtelierZone, AtelierPointageActif } from "../types";
 
 type FiltreStatut = "TOUS" | "CONFIRME" | "ARRIVE" | "EN_COURS" | "EN_COURS_ATELIER" | "TERMINE_ATELIER" | "PRET_RETRAIT" | "CLOTURE" | "ANNULE";
 type FiltreContrat = "TOUS" | "GARANTIE_CONSTRUCTEUR" | "CONTRAT_SERVICECARE" | "HORS_GARANTIE";
@@ -38,6 +38,7 @@ export default function AtelierDashboardPage({
   const [date, setDate] = useState("");
   const [today, setToday] = useState("");
   const [travees, setTravees] = useState<AtelierTravee[]>([]);
+  const [zones, setZones] = useState<AtelierZone[]>([]);
   const [mecaniciens, setMecaniciens] = useState<AtelierMecanicien[]>([]);
   const [rdvs, setRdvs] = useState<AtelierRdv[]>([]);
   const [reports, setReports] = useState<AtelierReport[]>([]);
@@ -89,6 +90,7 @@ export default function AtelierDashboardPage({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Impossible de charger le planning.");
       setTravees(data.travees);
+      setZones(data.zones ?? []);
       setMecaniciens(data.mecaniciens);
       setRdvs(data.rdvs);
       setReports(data.reports);
@@ -230,6 +232,7 @@ export default function AtelierDashboardPage({
         ) : (
           <PlanningTimeline
             travees={travees}
+            zones={zones}
             rdvs={rdvsFiltres}
             reports={reportsFiltres}
             pointagesActifs={dateAujourdhui ? pointagesFiltres : []}

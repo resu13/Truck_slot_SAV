@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { STATUTS_COULEURS, STATUTS_LABELS, TYPES_INTERVENTION_LABELS } from "@/lib/constants";
 import { getWorkshopHours } from "@/lib/workshop-hours";
-import type { AtelierRdv, AtelierReport, AtelierTravee, AtelierPointageActif } from "../types";
+import type { AtelierRdv, AtelierReport, AtelierTravee, AtelierZone, AtelierPointageActif } from "../types";
 
 function getLocalDate(date: Date): string {
   const year = date.getFullYear();
@@ -22,6 +22,7 @@ function getContractLabel(type: string): string {
 
 export function PlanningTimeline({
   travees,
+  zones,
   rdvs,
   reports,
   pointagesActifs,
@@ -30,6 +31,7 @@ export function PlanningTimeline({
   onSelectRdv,
 }: {
   travees: AtelierTravee[];
+  zones: AtelierZone[];
   rdvs: AtelierRdv[];
   reports: AtelierReport[];
   pointagesActifs: AtelierPointageActif[];
@@ -62,7 +64,8 @@ export function PlanningTimeline({
 
   const rdvsSansTravee = rdvs.filter((rdv) => !rdv.traveeId);
   const reportsSansAffectation = reports.filter((report) => report.statut === "A_PLANIFIER");
-  const autresZones = reports.filter((report) => report.statut === "RESERVE" && !report.traveeId && report.zone);
+  const zoneIds = new Set(zones.map((zone) => zone.id));
+  const autresZones = reports.filter((report) => report.statut === "RESERVE" && !report.traveeId && report.zone && !zoneIds.has(report.zone.id));
 
   if (totalMin === 0) {
     return (
@@ -78,7 +81,7 @@ export function PlanningTimeline({
         <div className="min-w-[880px]">
           <div className="grid grid-cols-[200px_1fr] border-b border-slate-200 bg-slate-50">
             <div className="border-r border-slate-200 p-3 text-xs font-bold uppercase tracking-wider text-slate-600">
-              Travée atelier
+              Emplacement atelier
             </div>
             <div className="grid" style={{ gridTemplateColumns: `repeat(${hours.length}, minmax(0, 1fr))` }}>
               {hours.map((hour) => (
@@ -153,6 +156,50 @@ export function PlanningTimeline({
                       );
                     })}
                     {reports.filter((report) => report.statut === "RESERVE" && report.traveeId === travee.id).map((report) => (
+                      <ReportCard key={report.id} report={report} onSelectRdv={onSelectRdv} />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            {zones.map((zone) => {
+              const reportsZone = reports.filter((report) => report.statut === "RESERVE" && !report.traveeId && report.zone?.id === zone.id);
+              const pointagesZone = pointagesActifs.filter((pointage) =>
+                pointage.zone.id === zone.id && !reportsZone.some((report) => report.pointageId === pointage.id));
+              return (
+                <div key={zone.id} className="grid min-h-[112px] grid-cols-[200px_1fr]">
+                  <div className="flex flex-col justify-center border-r border-slate-200 bg-slate-50/60 p-3">
+                    <span className="text-sm font-bold text-[#1e3a5f]">{zone.nom}</span>
+                    <span className="mt-1 w-fit rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {zone.type === "FOSSE" ? "Fosse" : "Poste"}
+                    </span>
+                  </div>
+                  <div className="relative bg-white">
+                    <div className="pointer-events-none absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${hours.length}, minmax(0, 1fr))` }}>
+                      {hours.map((hour) => <div key={hour} className="h-full border-r border-slate-100 last:border-r-0" />)}
+                    </div>
+                    {nowPct !== null && (
+                      <div className="pointer-events-none absolute bottom-0 top-0 z-20 w-0.5 bg-red-500" style={{ left: `${nowPct}%` }} />
+                    )}
+                    {pointagesZone.map((pointage) => {
+                      const entree = new Date(pointage.entreeAt);
+                      const finPrevue = entree.getTime() + pointage.estimationCouranteMin * 60_000;
+                      const fin = new Date(Math.max(finPrevue, maintenant));
+                      const startMin = getLocalDate(entree) === selectedDate ? entree.getHours() * 60 + entree.getMinutes() : debutMin;
+                      const endMin = getLocalDate(fin) === selectedDate ? fin.getHours() * 60 + fin.getMinutes() : debutMin + totalMin;
+                      const leftPct = Math.min(100, Math.max(0, ((startMin - debutMin) / totalMin) * 100));
+                      const widthPct = Math.max(5, Math.min(100 - leftPct, ((endMin - startMin) / totalMin) * 100));
+                      const depasse = maintenant > finPrevue;
+                      return (
+                        <div key={pointage.id} style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                          className={`absolute bottom-2 top-2 z-10 overflow-hidden rounded-lg border px-2.5 py-1.5 shadow-sm ${depasse ? "border-red-300 bg-red-100 text-red-900" : "border-emerald-300 bg-emerald-100 text-emerald-900"}`}>
+                          <div className="truncate font-mono text-[10px] font-bold">{pointage.rendezVous?.numeroTicket ?? "Pointage sans dossier"} · En zone</div>
+                          <div className="truncate text-xs font-extrabold">{pointage.camion.immatriculation}</div>
+                          <div className="truncate text-[10px]">{depasse ? "Estimation dépassée" : `Estimation ${pointage.estimationCouranteMin} min`}</div>
+                        </div>
+                      );
+                    })}
+                    {reportsZone.map((report) => (
                       <ReportCard key={report.id} report={report} onSelectRdv={onSelectRdv} />
                     ))}
                   </div>
