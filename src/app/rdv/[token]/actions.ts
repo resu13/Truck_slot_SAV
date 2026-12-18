@@ -15,6 +15,7 @@ import {
   notifierModificationRDV,
 } from "@/lib/notifications/notification-service";
 import { getRdvClientDetails } from "@/lib/rdv-client-details";
+import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
 import type { CreneauClient, RdvDetails, SatisfactionDetails } from "./types";
 
 type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -45,6 +46,10 @@ export async function soumettreEnqueteAction(
   _previousState: EnqueteActionState,
   formData: FormData
 ): Promise<EnqueteActionState> {
+  if (await getCurrentAtelierUser()) {
+    return { status: "error", message: "Cette enquête est réservée au client." };
+  }
+
   const parsedToken = tokenSchema.safeParse(formString(formData, "token"));
   const parsedAnswers = satisfactionAnswersSchema.safeParse({
     noteGlobale: Number(formString(formData, "noteGlobale")),

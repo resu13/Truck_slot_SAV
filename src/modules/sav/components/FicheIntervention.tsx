@@ -11,6 +11,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { TYPES_INTERVENTION_LABELS } from "@/lib/constants";
 import { StatutBadge } from "./StatutBadge";
@@ -48,12 +49,14 @@ export function FicheIntervention({
   const [vinCopie, setVinCopie] = useState(false);
   const [clotureConfirmee, setClotureConfirmee] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [numeroBonCommande, setNumeroBonCommande] = useState("");
 
   useEffect(() => {
     setErreur(null);
     setVinCopie(false);
     setClotureConfirmee(false);
-  }, [rdv?.id]);
+    setNumeroBonCommande(rdv?.numeroBonCommande ?? "");
+  }, [rdv?.id, rdv?.numeroBonCommande]);
 
   useEffect(() => {
     const dossier = rdv;
@@ -186,6 +189,27 @@ export function FicheIntervention({
     }
   }
 
+  async function enregistrerNumeroOR() {
+    if (!rdv) return;
+    setLoading(true);
+    setErreur(null);
+    try {
+      const res = await fetch("/api/sav/rdv/numero-or", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rdvId: rdv.id, numeroBonCommande }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Impossible d'enregistrer le numéro OR.");
+      setNumeroBonCommande(data.rdv.numeroBonCommande ?? "");
+      onAffectationUpdated();
+    } catch (error) {
+      setErreur(error instanceof Error ? error.message : "Impossible d'enregistrer le numéro OR.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   const estTerminal = rdv.statut === "CLOTURE" || rdv.statut === "ANNULE";
 
   return (
@@ -225,7 +249,29 @@ export function FicheIntervention({
             <div><dt className="text-xs text-slate-500">Configuration</dt><dd className="font-semibold">{rdv.configurationArrivee === "ATTELE" ? "ATTELE · ensemble routier" : "SOLO · tracteur seul"}</dd></div>
             <div><dt className="text-xs text-slate-500">Société</dt><dd className="font-semibold">{rdv.client.raisonSociale}</dd></div>
             <div><dt className="text-xs text-slate-500">ICE</dt><dd className="font-semibold">{rdv.client.ice || "Non renseigné"}</dd></div>
-            <div><dt className="text-xs text-slate-500">Bon de commande</dt><dd className="font-semibold">{rdv.numeroBonCommande || "Non renseigné"}</dd></div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-slate-500">N° OR / bon de commande</dt>
+              <dd className="mt-1 flex flex-wrap items-center gap-2">
+                {canManage ? (
+                  <>
+                    <Input
+                      aria-label="Numéro OR / bon de commande"
+                      value={numeroBonCommande}
+                      maxLength={100}
+                      placeholder="Saisir le numéro OR"
+                      disabled={loading}
+                      onChange={(event) => setNumeroBonCommande(event.target.value)}
+                      className="max-w-xs"
+                    />
+                    <Button type="button" size="sm" variant="outline" disabled={loading || numeroBonCommande.trim() === (rdv.numeroBonCommande ?? "")} onClick={() => void enregistrerNumeroOR()}>
+                      Enregistrer
+                    </Button>
+                  </>
+                ) : (
+                  <span className="font-semibold">{rdv.numeroBonCommande || "Non renseigné"}</span>
+                )}
+              </dd>
+            </div>
             <div><dt className="text-xs text-slate-500">Prise en charge</dt><dd className="font-semibold">{rdv.client.typeContrat.replaceAll("_", " ")}</dd></div>
           </dl>
         </section>

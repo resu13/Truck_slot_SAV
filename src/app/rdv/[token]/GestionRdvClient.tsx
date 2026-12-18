@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import {
   AlertTriangle,
   Calendar,
   Check,
   Clock3,
-  FileText,
   MapPin,
   Truck,
   Wrench,
@@ -66,10 +64,12 @@ export default function GestionRdvClient({
   token,
   initialRdv,
   atelierAdresse,
+  peutRepondreEnquete,
 }: {
   token: string;
   initialRdv: RdvDetails;
   atelierAdresse: string;
+  peutRepondreEnquete: boolean;
 }) {
   const [rdv, setRdv] = useState(initialRdv);
   const [message, setMessage] = useState<string | null>(null);
@@ -385,16 +385,8 @@ export default function GestionRdvClient({
               </p>
             )}
 
-            {(rdv.statut === "PRET_RETRAIT" || rdv.statut === "CLOTURE") && (
-              <>
-                <Link href={`/rdv/${rdv.tokenAnnulation}/bon-sortie`}>
-                  <Button type="button">
-                    <FileText className="h-4 w-4" />
-                    Voir / imprimer le bon de sortie
-                  </Button>
-                </Link>
-                <SatisfactionSurvey token={token} initialSurvey={rdv.enqueteSatisfaction} />
-              </>
+            {peutRepondreEnquete && (rdv.statut === "PRET_RETRAIT" || rdv.statut === "CLOTURE") && (
+              <SatisfactionSurvey token={token} initialSurvey={rdv.enqueteSatisfaction} />
             )}
 
             {rdv.statut === "CONFIRME" && peutGerer && (

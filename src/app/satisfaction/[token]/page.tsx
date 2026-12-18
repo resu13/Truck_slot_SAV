@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
 
 export default function SatisfactionPage({
   params,
@@ -18,6 +19,7 @@ async function SatisfactionRedirect({
 }: {
   params: Promise<{ token: string }>;
 }) {
+  if (await getCurrentAtelierUser()) redirect("/sav/rdv");
   const { token } = await params;
   redirect(`/rdv/${encodeURIComponent(token)}#enquete`);
   return null;

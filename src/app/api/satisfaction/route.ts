@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 import {
   enregistrerEnqueteSatisfaction,
   satisfactionAnswersSchema,
@@ -12,6 +13,11 @@ const SatisfactionSchema = satisfactionAnswersSchema.extend({
 
 export async function POST(request: NextRequest) {
   try {
+    const { user } = await getAtelierApiUser(request);
+    if (user) {
+      return NextResponse.json({ error: "Cette enquête est réservée au client." }, { status: 403 });
+    }
+
     let body: unknown;
     try {
       body = await request.json();

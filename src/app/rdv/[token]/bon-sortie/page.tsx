@@ -1,12 +1,15 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
+import { hasAtelierManagementAccess } from "@/lib/auth/atelier-role";
 import { genererBonSortieHTML } from "@/lib/pdf/bon-sortie";
+import { canAccessSavSection } from "@/modules/sav/services/permissions";
+import { SavNavbar } from "@/modules/sav/components/SavNavbar";
 import { PrintButton } from "./PrintButton";
 import { Button } from "@/components/ui/button";
-import { ClientPortalNavbar } from "@/components/ClientPortalNavbar";
 
 export default function BonSortiePage({
   params,
@@ -14,12 +17,9 @@ export default function BonSortiePage({
   params: Promise<{ token: string }>;
 }) {
   return (
-    <>
-      <ClientPortalNavbar />
-      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Chargement du bon de sortie...</div>}>
-        <BonSortieContent params={params} />
-      </Suspense>
-    </>
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-600">Chargement du bon de sortie...</div>}>
+      <BonSortieContent params={params} />
+    </Suspense>
   );
 }
 
@@ -28,6 +28,10 @@ async function BonSortieContent({
 }: {
   params: Promise<{ token: string }>;
 }) {
+  const user = await getCurrentAtelierUser();
+  if (!user) redirect("/atelier/login");
+  if (!canAccessSavSection(user.role, "rdv")) redirect("/sav/rdv");
+
   const { token } = await params;
 
   const rdv = await prisma.rendezVous.findUnique({
@@ -47,6 +51,8 @@ async function BonSortieContent({
   const html = genererBonSortieHTML(rdv);
 
   return (
+    <>
+    <SavNavbar userName={user.nom} userRole={user.role} />
     <div className="bon-sortie-page min-h-screen bg-slate-100 py-8 px-4">
       <style>{`
         @page { size: A4; margin: 8mm; }
@@ -68,7 +74,7 @@ async function BonSortieContent({
         }
       `}</style>
       <div className="max-w-3xl mx-auto mb-4 flex items-center justify-between no-print">
-        <Link href={`/rdv/${token}`}>
+        <Link href={hasAtelierManagementAccess(user.role) ? `/atelier/historique/${encodeURIComponent(rdv.id)}` : "/sav/rdv"}>
           <Button variant="outline">
             <ArrowLeft className="h-4 w-4" />
             Retour au dossier
@@ -79,5 +85,6 @@ async function BonSortieContent({
 
       <div id="bon-sortie-document" dangerouslySetInnerHTML={{ __html: html }} />
     </div>
+    </>
   );
 }

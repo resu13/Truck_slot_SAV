@@ -79,7 +79,7 @@ export function genererBonSortieHTML(rdv: RdvComplet): string {
         <h2 style="margin: 0 0 12px; font-size: 13px; text-transform: uppercase; color: #1e3a5f;">Détails de l'intervention</h2>
         <p style="margin: 4px 0;"><strong>Type :</strong> ${escapeHtml(typeLabel)} (${escapeHtml(rdv.configurationArrivee)})</p>
         <p style="margin: 4px 0;"><strong>Date d'entrée :</strong> ${escapeHtml(dateIntervention)} — <strong>Durée prévue :</strong> ${escapeHtml(String(rdv.dureeMinutes))} min</p>
-        <p style="margin: 4px 0;"><strong>Bon de commande :</strong> ${escapeHtml(rdv.numeroBonCommande ?? "Non renseigné")}</p>
+        <p style="margin: 4px 0;"><strong>N° OR / bon de commande :</strong> ${escapeHtml(rdv.numeroBonCommande ?? "Non renseigné")}</p>
         <p style="margin: 4px 0;"><strong>Travée :</strong> ${escapeHtml(rdv.travee?.nom ?? "—")} &nbsp;|&nbsp; <strong>Mécanicien :</strong> ${escapeHtml(rdv.mecanicien?.nom ?? "—")}</p>
         <p style="margin: 12px 0 4px;"><strong>Travaux / Panne signalée :</strong></p>
         <p style="margin: 0; white-space: pre-wrap; color: #334155;">${escapeHtml(rdv.descriptionPanne)}</p>

@@ -309,7 +309,7 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
                 <Input id="urgence-chauffeur-tel" type="tel" value={chauffeurTel} onChange={(event) => setChauffeurTel(event.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="urgence-bc">N° bon de commande</Label>
+                <Label htmlFor="urgence-bc">N° OR / bon de commande</Label>
                 <Input id="urgence-bc" value={numeroBonCommande} onChange={(event) => setNumeroBonCommande(event.target.value)} />
               </div>
               <div className="space-y-1.5">
