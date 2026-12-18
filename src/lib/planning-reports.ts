@@ -111,7 +111,7 @@ async function rattraperJourOuvre(tx: Transaction, now: Date) {
       !rdvs.some((rdv) => rdv.id !== candidate.rdv?.id && ACTIVE_INTERVENTION_STATUSES.includes(rdv.statut) && rdv.traveeId === ownBay.id)
       ? ownBay : null;
     const zone = !candidate.blocked && pointage?.zone && !pointage.zone.traveeId &&
-      pointage.zone.active && !candidate.attele && !occupied.some((report) => report.zoneId === pointage.zone.id)
+      pointage.zone.active && !occupied.some((report) => report.zoneId === pointage.zone.id)
       ? pointage.zone : null;
     const technician = [...technicians]
       .sort((a, b) => Number(b.id === candidate.rdv?.mecanicienId) - Number(a.id === candidate.rdv?.mecanicienId))
@@ -336,7 +336,7 @@ async function runReportsPlanningTransaction(requestedNow?: Date) {
         !activePointages.some((pointage) => pointage.id !== candidate.pointage?.id && pointage.zone.traveeId === item.id)
       );
       const ownZone = candidate.pointage?.zone;
-      const standaloneZone = ownZone && !ownZone.traveeId && ownZone.active && !candidate.attele &&
+      const standaloneZone = ownZone && !ownZone.traveeId && ownZone.active &&
         !otherReports.some((report) => report.zoneId === ownZone.id) ? ownZone : null;
       const techs = [...mecaniciens].sort((a, b) =>
         Number(b.id === candidate.rdv?.mecanicienId) - Number(a.id === candidate.rdv?.mecanicienId)

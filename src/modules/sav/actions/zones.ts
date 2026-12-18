@@ -16,15 +16,13 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Nom ou type de zone invalide." }, { status: 400 });
     }
-    if (parsed.data.type === "TRAVEE" && !parsed.data.traveeId) {
-      return NextResponse.json({ error: "Une travée doit être sélectionnée." }, { status: 400 });
-    }
-    const zone = await prisma.zoneAtelier.create({
-      data: {
-        nom: parsed.data.nom,
-        type: parsed.data.type,
-        traveeId: parsed.data.traveeId ?? null,
-      },
+    const zone = await prisma.$transaction(async (tx) => {
+      const travee = await tx.travee.create({
+        data: { nom: parsed.data.nom, accepteAttele: parsed.data.accepteAttele },
+      });
+      return tx.zoneAtelier.create({
+        data: { nom: travee.nom, type: parsed.data.type, traveeId: travee.id },
+      });
     });
     return NextResponse.json({ success: true, zone }, { status: 201 });
   } catch (error) {

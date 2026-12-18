@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { ModeleManInput } from "@/components/ModeleManInput";
 import type { AtelierMecanicien, AtelierTravee } from "../types";
+import { numeroORValide } from "../validators/or";
 
 interface VehiculeTrouve {
   camion: {
@@ -35,7 +36,7 @@ interface VehiculeTrouve {
   };
 }
 
-export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
+export function UrgenceForm({ onCreated, inline = false }: { onCreated: () => void; inline?: boolean }) {
   const [open, setOpen] = useState(false);
   const [travees, setTravees] = useState<AtelierTravee[]>([]);
   const [mecaniciens, setMecaniciens] = useState<AtelierMecanicien[]>([]);
@@ -206,7 +207,7 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
           setErreur(null);
           setOpen(true);
         }}
-        className="fixed bottom-6 right-6 z-40 rounded-full px-6 shadow-xl"
+        className={inline ? "h-auto w-full whitespace-normal px-3 py-3" : "fixed bottom-6 right-6 z-40 rounded-full px-6 shadow-xl"}
       >
         <Zap className="h-5 w-5" />
         + Entrée Urgence / Sans RDV
@@ -223,7 +224,7 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
         <form onSubmit={handleSubmit}>
           <DialogContent className="max-h-[70vh] space-y-4 overflow-y-auto">
             <p className="text-sm text-slate-600">
-              Créneau immédiat de 120 minutes. La travée et le technicien sont revérifiés au moment de la création.
+              Créneau immédiat de 120 minutes. L&apos;emplacement et le technicien sont revérifiés au moment de la création.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -309,16 +310,17 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
                 <Input id="urgence-chauffeur-tel" type="tel" value={chauffeurTel} onChange={(event) => setChauffeurTel(event.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="urgence-bc">N° OR / bon de commande</Label>
-                <Input id="urgence-bc" value={numeroBonCommande} onChange={(event) => setNumeroBonCommande(event.target.value)} />
+                <Label htmlFor="urgence-bc">N° OR / bon de commande *</Label>
+                <Input id="urgence-bc" required maxLength={100} value={numeroBonCommande} onChange={(event) => setNumeroBonCommande(event.target.value)} />
+                <p className={numeroORValide(numeroBonCommande) ? "text-xs text-green-700" : "text-xs text-red-700"}>{numeroORValide(numeroBonCommande) ? "OR prêt à enregistrer" : "OR manquant"}</p>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="urgence-travee">Travée libre *</Label>
+                <Label htmlFor="urgence-travee">Emplacement libre *</Label>
                 <Select id="urgence-travee" required value={traveeId} disabled={!ressourcesChargees || travees.length === 0} onChange={(event) => setTraveeId(event.target.value)}>
-                  <option value="">Choisir une travée</option>
+                  <option value="">Choisir un emplacement</option>
                   {travees.map((travee) => (
                     <option key={travee.id} value={travee.id}>
-                      {travee.nom}{travee.accepteAttele ? " · ensemble attelé accepté" : " · SOLO"}
+                      {travee.type === "FOSSE" ? "Fosse" : "Au sol"} · {travee.nom}{travee.accepteAttele ? " · ensemble attelé accepté" : " · SOLO"}
                     </option>
                   ))}
                 </Select>
@@ -337,7 +339,7 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
             </div>
             {ressourcesChargees && travees.length === 0 && (
               <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                Aucune travée compatible n&apos;est libre pour les 120 prochaines minutes.
+                Aucun emplacement compatible n&apos;est libre pour les 120 prochaines minutes.
               </p>
             )}
             <div className="space-y-1.5">
@@ -349,7 +351,7 @@ export function UrgenceForm({ onCreated }: { onCreated: () => void }) {
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Fermer</Button>
-            <Button type="submit" variant="orange" disabled={loading || rechercheImmat || !ressourcesChargees || !traveeId}>
+            <Button type="submit" variant="orange" disabled={loading || rechercheImmat || !ressourcesChargees || !traveeId || !numeroORValide(numeroBonCommande)}>
               {loading ? "Création..." : "Placer immédiatement à l’atelier"}
             </Button>
           </DialogFooter>

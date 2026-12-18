@@ -1,8 +1,8 @@
 import { connection, NextRequest, NextResponse } from "next/server";
-import { TypeZoneAtelier } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 import { canAccessSavSection } from "@/modules/sav/services/permissions";
+import { libelleEmplacement, typesZonesFiltre } from "@/modules/sav/services/emplacements";
 
 function csvCell(value: string | number | null): string {
   const raw = value === null ? "" : String(value);
@@ -19,7 +19,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Export réservé à la direction." }, { status: 403 });
     }
     const type = request.nextUrl.searchParams.get("type");
-    if (type && !Object.values(TypeZoneAtelier).includes(type as TypeZoneAtelier)) {
+    const typesZones = type ? typesZonesFiltre(type) : null;
+    if (type && !typesZones) {
       return NextResponse.json({ error: "Type de zone invalide." }, { status: 400 });
     }
     const days = request.nextUrl.searchParams.get("period") === "trimestre" ? 90
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
     const sessions = await prisma.pointageZone.findMany({
       where: {
         entreeAt: { gte: since },
-        ...(type ? { zone: { type: type as TypeZoneAtelier } } : {}),
+        ...(typesZones ? { zone: { type: { in: typesZones } } } : {}),
       },
       orderBy: { entreeAt: "desc" },
       include: {
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
         session.entreeAt.toISOString(),
         session.rendezVous?.numeroTicket ?? "URGENCE",
         session.camion.immatriculation,
-        `${session.zone.type} ${session.zone.nom}`,
+        `${libelleEmplacement(session.zone.type)} ${session.zone.nom}`,
         session.typeIntervention,
         session.tempsPrevuRdvMin,
         session.estimationInitialeMin,

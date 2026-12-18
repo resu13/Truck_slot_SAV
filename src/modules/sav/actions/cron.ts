@@ -1,6 +1,5 @@
 import { connection, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { reserverReportsPlanning } from "@/lib/planning-reports";
 
 export async function POST(request: NextRequest) {
   await connection();
@@ -13,21 +12,20 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const config = await prisma.configurationPointage.upsert({
-      where: { id: 1 },
-      create: { id: 1 },
-      update: {},
-      select: { seuilVerificationHeures: true },
+    const { config, result } = await prisma.$transaction(async (tx) => {
+      const config = await tx.configurationPointage.findUnique({
+        where: { id: 1 }, select: { seuilVerificationHeures: true },
+      });
+      if (!config) throw new Error("Configuration de pointage introuvable.");
+      const seuil = new Date(Date.now() - config.seuilVerificationHeures * 60 * 60 * 1000);
+      const result = await tx.pointageZone.updateMany({
+        where: { statut: "EN_COURS", entreeAt: { lt: seuil } }, data: { statut: "A_VERIFIER" },
+      });
+      return { config, result };
     });
-    const seuil = new Date(Date.now() - config.seuilVerificationHeures * 60 * 60 * 1000);
-    const result = await prisma.pointageZone.updateMany({
-      where: { statut: "EN_COURS", entreeAt: { lt: seuil } },
-      data: { statut: "A_VERIFIER" },
-    });
-    const reports = await reserverReportsPlanning();
-    return NextResponse.json({ verifies: result.count, seuilHeures: config.seuilVerificationHeures, reports });
+    return NextResponse.json({ verifies: result.count, seuilHeures: config.seuilVerificationHeures });
   } catch (error) {
     console.error("Erreur POST /api/sav/pointage/cron:", error);
-    return NextResponse.json({ error: "Impossible de vérifier les pointages ou de synchroniser les reports." }, { status: 500 });
+    return NextResponse.json({ error: "Impossible de vérifier les pointages." }, { status: 500 });
   }
 }

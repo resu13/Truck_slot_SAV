@@ -3,10 +3,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { selectionnerDossiersEnCours } from "../services/planning-en-cours";
 import type { AtelierPointageActif, AtelierRdv, AtelierReport } from "../types";
 
-export function KPICards({ rdvs, reports, pointages }: {
+export function KPICards({ rdvs, reports, pointages, showOngoing = true }: {
   rdvs: AtelierRdv[];
   reports: AtelierReport[];
   pointages: AtelierPointageActif[];
+  showOngoing?: boolean;
 }) {
   const activeRdvs = rdvs.filter((rdv) => rdv.statut !== "ANNULE");
   const attendus = activeRdvs.filter((rdv) => rdv.statut === "CONFIRME").length;
@@ -24,7 +25,7 @@ export function KPICards({ rdvs, reports, pointages }: {
 
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5">
-      {cards.map(({ label, value, icon: Icon, color, bg }) => (
+      {cards.filter(({ label }) => showOngoing || label !== "Dossiers en cours").map(({ label, value, icon: Icon, color, bg }) => (
         <Card key={label} className={label === "Urgences" && urgences ? "border-red-200" : ""}>
           <CardContent className="flex items-center justify-between gap-2 p-4">
             <div>

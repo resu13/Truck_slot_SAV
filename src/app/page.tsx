@@ -44,7 +44,7 @@ export default function HomePage() {
               </div>
               <h3 className="font-bold text-slate-900">Réservation en 4 étapes</h3>
               <p className="text-sm text-slate-600">
-                Reconnaissance automatique par immatriculation, choix du besoin et créneaux calculés selon la disponibilité réelle des travées et mécaniciens.
+                Reconnaissance automatique par immatriculation, choix du besoin et créneaux calculés selon la disponibilité réelle des emplacements et mécaniciens.
               </p>
             </CardContent>
           </Card>
@@ -56,7 +56,7 @@ export default function HomePage() {
               </div>
               <h3 className="font-bold text-slate-900">Planning Atelier en direct</h3>
               <p className="text-sm text-slate-600">
-                Vue timeline par travée, fiche tablette mécanicien en un clic et insertion immédiate des urgences immobilisées.
+                Vue timeline par emplacement, fiche tablette mécanicien en un clic et insertion immédiate des urgences immobilisées.
               </p>
             </CardContent>
           </Card>

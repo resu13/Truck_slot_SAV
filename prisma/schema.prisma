@@ -89,6 +89,8 @@ model UtilisateurAtelier {
   pointagesSortie     PointageZone[]                 @relation("UtilisateurSortie")
   revisionsEstimation HistoriqueRevisionEstimation[]
   correctionsPointage AuditCorrectionPointage[]
+  ordresRenseignes    RendezVous[]                   @relation("AuteurNumeroOR")
+  modificationsOR     HistoriqueNumeroOR[]
 }
 
 model Client {
@@ -186,7 +188,9 @@ model RendezVous {
 
   typeIntervention     TypeIntervention
   descriptionPanne     String               @db.Text
-  numeroBonCommande    String?
+  numeroOR             String? @map("numeroBonCommande")
+  orRenseigneAt        DateTime?
+  orRenseigneParId     String?
   photoUrl             String?
   configurationArrivee ConfigurationArrivee @default(SOLO)
 
@@ -205,11 +209,13 @@ model RendezVous {
   camion     Camion      @relation(fields: [camionId], references: [id])
   travee     Travee?     @relation(fields: [traveeId], references: [id])
   mecanicien Mecanicien? @relation(fields: [mecanicienId], references: [id])
+  orRenseignePar UtilisateurAtelier? @relation("AuteurNumeroOR", fields: [orRenseigneParId], references: [id], onDelete: SetNull)
 
   notificationsLog    NotificationLog[]
   enqueteSatisfaction EnqueteSatisfaction?
   pointagesZone       PointageZone[]
   reportsPlanning     ReportPlanning[]
+  historiqueOR        HistoriqueNumeroOR[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -217,6 +223,20 @@ model RendezVous {
   @@index([dateDebut, dateFin])
   @@index([traveeId, dateDebut, dateFin])
   @@index([mecanicienId, dateDebut, dateFin])
+}
+
+model HistoriqueNumeroOR {
+  id            String              @id @default(cuid())
+  rendezVousId  String
+  ancienneValeur String?
+  nouvelleValeur String
+  motif          String?             @db.Text
+  auteurId       String?
+  createdAt      DateTime            @default(now())
+  rendezVous     RendezVous          @relation(fields: [rendezVousId], references: [id], onDelete: Cascade)
+  auteur         UtilisateurAtelier? @relation(fields: [auteurId], references: [id], onDelete: SetNull)
+
+  @@index([rendezVousId, createdAt])
 }
 
 model ReservationVerification {

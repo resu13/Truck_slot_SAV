@@ -19,7 +19,7 @@ async function DgContent() {
   return (
     <SavPageShell title="Pilotage DG" subtitle="Indicateurs consolidés des temps, de l’attente et de l’occupation de l’atelier.">
       {canAccessSavSection(user.role, "dg")
-        ? <DgDashboard />
+        ? <DgDashboard userRole={user.role} />
         : <SavAccessNotice allowedRoles="Directeur général, Directeur SAV" />}
     </SavPageShell>
   );

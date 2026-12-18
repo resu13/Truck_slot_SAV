@@ -29,7 +29,7 @@ export function SavNavLinks({ items }: { items: SavNavItem[] }) {
             aria-current={active ? "page" : undefined}
             className={
               active
-                ? "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-md border-2 border-transparent bg-blue-900 px-3 text-base font-bold text-white shadow-sm"
+                ? "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-md border-b-2 border-cyan-400 bg-slate-800 px-3 text-sm font-bold text-white"
                 : "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-md border-2 border-transparent px-3 text-sm font-medium text-blue-200 transition-colors hover:bg-white/10 hover:text-white"
             }
           >

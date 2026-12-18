@@ -2,12 +2,15 @@ import { connection, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { rdvSelect } from "@/modules/sav/services/rdv-select";
 import { reserverReportsPlanning } from "@/lib/planning-reports";
-import { ACTIVE_POINTAGE_STATUSES } from "@/lib/workshop-occupancy";
+import { ACTIVE_POINTAGE_STATUSES, occupyingAppointments } from "@/lib/workshop-occupancy";
+import { getWorkshopHours } from "@/lib/workshop-hours";
 import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 import {
   canAccessSavSection,
+  canEstimateSavPointages,
   canManageSavAppointments,
 } from "@/modules/sav/services/permissions";
+import { debutHistorique30Jours, deriveParGamme, passageDeriveSelect } from "@/modules/sav/services/historique-derive";
 
 export async function POST(request: NextRequest) {
   await connection();
@@ -55,14 +58,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Date invalide." }, { status: 400 });
     }
 
-    const [travees, zones, rdvs, mecaniciens, reports, pointagesActifs] = await Promise.all([
+    const now = new Date();
+    const debutHistorique = debutHistorique30Jours(now);
+    const hours = getWorkshopHours(now);
+    const withinHours = hours && now.getHours() >= hours.debut && now.getHours() < hours.fin;
+    const instant = new Date(now.getTime() + 1);
+    const [travees, zones, rdvs, mecaniciens, reports, pointagesActifs, traveesLibres, historique] = await Promise.all([
       prisma.travee.findMany({
         where: { estActive: true },
         orderBy: { nom: "asc" },
-        select: { id: true, nom: true, accepteAttele: true, estActive: true },
+        select: { id: true, nom: true, accepteAttele: true, estActive: true, zones: { select: { type: true } } },
       }),
       prisma.zoneAtelier.findMany({
-        where: { active: true, type: { in: ["POSTE", "FOSSE"] } },
+        where: { active: true, traveeId: null },
         orderBy: [{ type: "asc" }, { nom: "asc" }],
         select: { id: true, nom: true, type: true },
       }),
@@ -103,7 +111,7 @@ export async function GET(request: NextRequest) {
         },
         orderBy: { dateDebut: "asc" },
       }),
-      dateParam >= formatDateLocale(new Date())
+      auth.user.role !== "RECEPTIONNAIRE" && dateParam >= formatDateLocale(new Date())
         ? prisma.pointageZone.findMany({
             where: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] } },
             select: {
@@ -120,6 +128,27 @@ export async function GET(request: NextRequest) {
             orderBy: { entreeAt: "asc" },
           })
         : Promise.resolve([]),
+      dateParam === formatDateLocale(now) && withinHours
+        ? prisma.travee.findMany({
+            where: {
+              estActive: true,
+              rendezVous: { none: occupyingAppointments(now, instant) },
+              reportsPlanning: { none: { statut: "RESERVE", dateDebut: { lt: instant }, dateFin: { gt: now } } },
+              zones: { none: { OR: [
+                { pointages: { some: { statut: { in: [...ACTIVE_POINTAGE_STATUSES] } } } },
+                { reportsPlanning: { some: { statut: "RESERVE", dateDebut: { lt: instant }, dateFin: { gt: now } } } },
+              ] } },
+            },
+            orderBy: { nom: "asc" },
+            select: { id: true, nom: true, accepteAttele: true, estActive: true, zones: { select: { type: true } } },
+          })
+        : Promise.resolve(null),
+      canEstimateSavPointages(auth.user.role)
+        ? prisma.pointageZone.findMany({
+            where: { sortieAt: { gte: debutHistorique, lte: now }, dureeReelleMin: { not: null } },
+            select: passageDeriveSelect,
+          })
+        : Promise.resolve([]),
     ]);
 
     const responseRdvs = canManageSavAppointments(auth.user.role)
@@ -133,7 +162,15 @@ export async function GET(request: NextRequest) {
           const { tokenAnnulation: _tokenAnnulation, ...rdv } = report.rendezVous;
           return { ...report, rendezVous: rdv };
         });
-    return NextResponse.json({ travees, zones, rdvs: responseRdvs, mecaniciens, reports: responseReports, pointagesActifs });
+    const reportsVisibles = auth.user.role === "RECEPTIONNAIRE"
+      ? responseReports.map((report) => ({ ...report, pointageId: null, pointage: null }))
+      : responseReports;
+    return NextResponse.json({
+      travees: travees.map(({ zones: linkedZones, ...travee }) => ({ ...travee, type: linkedZones[0]?.type === "FOSSE" ? "FOSSE" : "POSTE" })),
+      zones, rdvs: responseRdvs, mecaniciens, reports: reportsVisibles, pointagesActifs,
+      traveesLibres: traveesLibres?.map(({ zones: linkedZones, ...travee }) => ({ ...travee, type: linkedZones[0]?.type === "FOSSE" ? "FOSSE" : "POSTE" })) ?? null,
+      ...(canEstimateSavPointages(auth.user.role) ? { deriveHistorique: deriveParGamme(historique) } : {}),
+    });
   } catch (error) {
     console.error("Erreur GET /api/sav/rdv:", error);
     return NextResponse.json(

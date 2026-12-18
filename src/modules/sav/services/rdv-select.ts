@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 export const rdvSelect = {
-  id: true, numeroTicket: true, numeroBonCommande: true, typeIntervention: true,
+  id: true, numeroTicket: true, numeroOR: true, typeIntervention: true,
   descriptionPanne: true, configurationArrivee: true, dateDebut: true, dateFin: true,
   dureeMinutes: true, statut: true, tokenAnnulation: true, kilometrageAuRdv: true,
   traveeId: true, mecanicienId: true,

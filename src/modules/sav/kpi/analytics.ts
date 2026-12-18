@@ -1,8 +1,10 @@
 import { connection, NextRequest, NextResponse } from "next/server";
-import { StatutPointageZone, TypeZoneAtelier } from "@prisma/client";
+import { StatutPointageZone } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 import { canAccessSavSection } from "@/modules/sav/services/permissions";
+import { debutHistorique30Jours, deriveParGamme, passageDeriveSelect } from "@/modules/sav/services/historique-derive";
+import { libelleEmplacement, typeEmplacement, typesZonesFiltre } from "@/modules/sav/services/emplacements";
 
 type Period = "semaine" | "mois" | "trimestre";
 
@@ -21,18 +23,19 @@ export async function GET(request: NextRequest) {
     if (!Object.prototype.hasOwnProperty.call(daysByPeriod, period)) {
       return NextResponse.json({ error: "Période invalide." }, { status: 400 });
     }
-    if (typeParam && !Object.values(TypeZoneAtelier).includes(typeParam as TypeZoneAtelier)) {
+    const typesZones = typeParam ? typesZonesFiltre(typeParam) : null;
+    if (typeParam && !typesZones) {
       return NextResponse.json({ error: "Type de zone invalide." }, { status: 400 });
     }
     const end = new Date();
     const start = new Date(end.getTime() - daysByPeriod[period] * 24 * 60 * 60 * 1000);
     const activeStatus: StatutPointageZone[] = ["EN_COURS", "A_VERIFIER"];
-    const [sessions, zones, arrivedAppointments] = await Promise.all([
+    const [sessions, zones, arrivedAppointments, historique, reportsAPlanifier, reportsReserves] = await Promise.all([
       prisma.pointageZone.findMany({
         where: {
           entreeAt: { lt: end },
           OR: [{ sortieAt: null }, { sortieAt: { gte: start } }],
-          ...(typeParam ? { zone: { type: typeParam as TypeZoneAtelier } } : {}),
+          ...(typesZones ? { zone: { type: { in: typesZones } } } : {}),
         },
         include: {
           zone: { select: { id: true, nom: true, type: true } },
@@ -40,24 +43,30 @@ export async function GET(request: NextRequest) {
         },
       }),
       prisma.zoneAtelier.findMany({
-        where: { active: true, ...(typeParam ? { type: typeParam as TypeZoneAtelier } : {}) },
-        select: { id: true },
+        where: { active: true, ...(typesZones ? { type: { in: typesZones } } : {}) },
+        select: { id: true, type: true },
       }),
       prisma.rendezVous.findMany({
         where: {
           heureArriveeAtelier: { gte: start, lt: end },
-          pointagesZone: { some: { entreeAt: { gte: start, lt: end }, ...(typeParam ? { zone: { type: typeParam as TypeZoneAtelier } } : {}) } },
+          pointagesZone: { some: { entreeAt: { gte: start, lt: end }, ...(typesZones ? { zone: { type: { in: typesZones } } } : {}) } },
         },
         select: {
           heureArriveeAtelier: true,
           pointagesZone: {
-            where: { entreeAt: { gte: start, lt: end }, ...(typeParam ? { zone: { type: typeParam as TypeZoneAtelier } } : {}) },
+            where: { entreeAt: { gte: start, lt: end }, ...(typesZones ? { zone: { type: { in: typesZones } } } : {}) },
             orderBy: { entreeAt: "asc" },
             take: 1,
             select: { entreeAt: true },
           },
         },
       }),
+      prisma.pointageZone.findMany({
+        where: { sortieAt: { gte: debutHistorique30Jours(end), lte: end }, dureeReelleMin: { not: null } },
+        select: passageDeriveSelect,
+      }),
+      prisma.reportPlanning.count({ where: { statut: "A_PLANIFIER" } }),
+      prisma.reportPlanning.count({ where: { statut: "RESERVE", dateFin: { gt: end } } }),
     ]);
 
     const clippedMinutes = (session: (typeof sessions)[number]) => {
@@ -75,6 +84,12 @@ export async function GET(request: NextRequest) {
       .map((rdv) => (rdv.pointagesZone[0].entreeAt.getTime() - rdv.heureArriveeAtelier!.getTime()) / 60_000)
       .filter((minutes) => minutes >= 0);
     const totalZoneMinutes = zones.length * daysByPeriod[period] * 24 * 60;
+    const occupationParType = (["SOL", "FOSSE"] as const).map((type) => {
+      const zoneIds = new Set(zones.filter((zone) => typeEmplacement(zone.type) === type).map((zone) => zone.id));
+      const nombre = zoneIds.size;
+      const minutes = sessions.filter((session) => zoneIds.has(session.zone.id)).reduce((sum, session) => sum + clippedMinutes(session), 0);
+      return { type, zones: nombre, occupationPct: nombre ? Math.min(100, Math.round(minutes / (nombre * daysByPeriod[period] * 24 * 60) * 100)) : null };
+    }).filter((item) => !typesZones || typesZones.some((type) => typeEmplacement(type) === item.type));
     const distribution = {
       dansLesDelais: completed.filter((s) => (s.ecartExecutionMin ?? 0) <= 0).length,
       legerDepassement: completed.filter((s) => (s.ecartExecutionMin ?? 0) > 0 && (s.ecartExecutionMin ?? 0) <= s.estimationCouranteMin * 0.2).length,
@@ -110,7 +125,7 @@ export async function GET(request: NextRequest) {
     const interventionRankings = new Map<string, { label: string; passages: number; ecart: number }>();
     for (const session of sessions) {
       const key = `${session.zone.type}:${session.zone.nom}`;
-      const current = rankings.get(key) ?? { label: `${session.zone.type} · ${session.zone.nom}`, passages: 0, ecart: 0 };
+      const current = rankings.get(key) ?? { label: `${libelleEmplacement(session.zone.type)} · ${session.zone.nom}`, passages: 0, ecart: 0 };
       current.passages += 1;
       current.ecart += session.ecartExecutionMin ?? 0;
       rankings.set(key, current);
@@ -144,6 +159,9 @@ export async function GET(request: NextRequest) {
       zonesActives: zones.length,
       pointagesAVerifier: sessions.filter((s) => s.statut === "A_VERIFIER").length,
       sessionsOuvertes: sessions.filter((s) => activeStatus.includes(s.statut)).length,
+      occupationParType,
+      deriveHistorique: deriveParGamme(historique),
+      reports: { aPlanifier: reportsAPlanifier, reserves: reportsReserves },
     });
   } catch (error) {
     console.error("Erreur GET /api/sav/pointage/analytics:", error);

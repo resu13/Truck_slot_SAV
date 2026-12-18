@@ -31,6 +31,7 @@ export type CreneauSelectionne = {
   dateFin: string;
   traveeId: string;
   traveeNom: string;
+  traveeType: "FOSSE" | "SOL";
   mecanicienId: string;
   mecanicienNom: string;
   dureeMinutes: number;

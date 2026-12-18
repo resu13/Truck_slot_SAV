@@ -24,12 +24,8 @@ async function SettingsData() {
   if (!user) redirect("/atelier/login");
   if (!canConfigureSavWorkshop(user.role)) redirect("/sav/rdv");
   const maintenant = new Date();
-  const [travees, zones, mecaniciens] = await Promise.all([
-    prisma.travee.findMany({ orderBy: { nom: "asc" } }),
-    prisma.zoneAtelier.findMany({
-      where: { type: { in: ["POSTE", "FOSSE"] } },
-      orderBy: [{ type: "asc" }, { nom: "asc" }],
-    }),
+  const [travees, mecaniciens] = await Promise.all([
+    prisma.travee.findMany({ orderBy: { nom: "asc" }, include: { zones: { select: { type: true } } } }),
     prisma.mecanicien.findMany({
       orderBy: { nom: "asc" },
       include: {
@@ -52,13 +48,14 @@ async function SettingsData() {
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
         <h1 className="text-xl font-bold text-slate-900">Configuration des ressources atelier</h1>
         <nav aria-label="Sections de configuration" className="sticky top-0 z-10 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-          <a className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100" href="#emplacements">Travées, postes et fosses</a>
+          <a className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100" href="#emplacements">Fosses et emplacements au sol</a>
           <a className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100" href="#equipe">Équipe technique</a>
           <a className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100" href="#configuration">Atelier & notifications</a>
         </nav>
         <SettingsPanel
-          travees={travees.map(({ id, nom, accepteAttele, estActive }) => ({ id, nom, accepteAttele, estActive }))}
-          zones={zones.map(({ id, nom, type, active }) => ({ id, nom, type: type as "POSTE" | "FOSSE", active }))}
+          travees={travees.map(({ id, nom, accepteAttele, estActive, zones }) => ({
+            id, nom, accepteAttele, estActive, type: zones[0]?.type === "FOSSE" ? "FOSSE" : "POSTE",
+          }))}
           mecaniciens={mecaniciens.map((mecanicien) => ({
             id: mecanicien.id,
             nom: mecanicien.nom,

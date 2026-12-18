@@ -228,7 +228,7 @@ async function EnquetesContent({
                     <p>Recommandation : <strong>{survey.recommandeAtelier ? "Oui" : "Non"}</strong></p>
                   </div>
                   <p className="mt-3 text-xs text-slate-600">
-                    {survey.rendezVous.camion.modele} · Travée : {survey.rendezVous.travee?.nom || "Non renseignée"} · Mécanicien : {survey.rendezVous.mecanicien?.nom || "Non affecté"}
+                    {survey.rendezVous.camion.modele} · Emplacement : {survey.rendezVous.travee?.nom || "Non renseigné"} · Mécanicien : {survey.rendezVous.mecanicien?.nom || "Non affecté"}
                   </p>
                   {survey.commentaire && (
                     <div className="mt-4 rounded-lg bg-slate-50 p-4">

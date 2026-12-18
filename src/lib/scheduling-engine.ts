@@ -25,6 +25,7 @@ export interface CreneauDisponible {
   dateFin: Date;
   traveeId: string;
   traveeNom: string;
+  traveeType: "FOSSE" | "SOL";
   mecanicienId: string;
   mecanicienNom: string;
   dureeMinutes: number;
@@ -70,7 +71,7 @@ function genererCreneauxJournee(
 /**
  * Calcule les créneaux réellement disponibles pour une date, un type d'intervention
  * et une configuration d'arrivée (SOLO vs ATTELE).
- * Règle de capacité croisée : une travée compatible ET un mécanicien disponible
+ * Règle de capacité croisée : un emplacement compatible ET un mécanicien disponible
  * doivent être libres simultanément sur tout l'intervalle.
  */
 export async function getAvailableSlots(
@@ -88,6 +89,7 @@ export async function getAvailableSlots(
       ...(configurationArrivee === "ATTELE" ? { accepteAttele: true } : {}),
     },
     orderBy: { nom: "asc" },
+    include: { zones: { select: { type: true } } },
   });
 
   if (travees.length === 0) return [];
@@ -199,6 +201,7 @@ export async function getAvailableSlots(
       dateFin: creneau.fin,
       traveeId: traveeLibre.id,
       traveeNom: traveeLibre.nom,
+      traveeType: traveeLibre.zones[0]?.type === "FOSSE" ? "FOSSE" : "SOL",
       mecanicienId: mecanicienLibre.id,
       mecanicienNom: mecanicienLibre.nom,
       dureeMinutes,

@@ -16,6 +16,10 @@ export function canManageSavAppointments(role: AtelierRole): boolean {
   return role === "RECEPTIONNAIRE" || role === "CHEF_ATELIER" || role === "DIRECTEUR_SAV";
 }
 
+export function canManageNumeroOR(role: AtelierRole): boolean {
+  return canManageSavAppointments(role);
+}
+
 export function canReceiveSavAppointments(role: AtelierRole): boolean {
   return canManageSavAppointments(role);
 }

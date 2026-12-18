@@ -10,6 +10,7 @@ import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 import { canManageSavAppointments } from "@/modules/sav/services/permissions";
 import { ACTIVE_POINTAGE_STATUSES, findTechnicianConflicts, occupyingAppointments } from "@/lib/workshop-occupancy";
 import { annulerReportsSansPointageActif } from "@/lib/planning-reports";
+import { numeroORValide } from "@/modules/sav/validators/or";
 
 const StatutSchema = z.object({
   rdvId: z.string().min(1),
@@ -81,6 +82,7 @@ export async function PATCH(request: NextRequest) {
       }
 
       if (nouveauStatut === StatutRDV.EN_COURS) {
+        if (!numeroORValide(current.numeroOR)) throw new Error("OR_MANQUANT");
         const now = new Date();
         const fin = new Date(now.getTime() + 1);
         const reportWhere = {
@@ -150,7 +152,7 @@ export async function PATCH(request: NextRequest) {
       const conflitTechnicien = error.contexte.conflitsTechnicien.length > 0;
       console.warn("Conflit de démarrage SAV", { ...error.contexte, conflitTravee, conflitTechnicien });
       const ressources = [
-        ...(conflitTravee ? [`la travée ${error.traveeNom ?? error.contexte.traveeDemandeeId}`] : []),
+        ...(conflitTravee ? [`l'emplacement ${error.traveeNom ?? error.contexte.traveeDemandeeId}`] : []),
         ...(conflitTechnicien ? [`le technicien ${error.technicienNom ?? error.contexte.technicienId}`] : []),
       ];
       return NextResponse.json({
@@ -166,6 +168,9 @@ export async function PATCH(request: NextRequest) {
         { error: "Cette transition de statut n'est pas autorisée." },
         { status: 409 }
       );
+    }
+    if (error instanceof Error && error.message === "OR_MANQUANT") {
+      return NextResponse.json({ error: "Renseignez le numéro OR avant de démarrer l'intervention." }, { status: 409 });
     }
     if (error instanceof Error && error.message === "EMPLACEMENT_OCCUPE") {
       return NextResponse.json({ error: "Cet emplacement est déjà affecté à un autre dossier ou véhicule." }, { status: 409 });

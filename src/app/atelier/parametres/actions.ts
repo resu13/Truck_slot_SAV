@@ -13,15 +13,9 @@ export type SettingsActionResult = { ok: true; message: string } | { ok: false; 
 const traveeSchema = z.object({
   id: z.string().optional(),
   nom: z.string().trim().min(2, "Le nom doit contenir au moins 2 caractères.").max(100),
+  type: z.enum([TypeZoneAtelier.POSTE, TypeZoneAtelier.FOSSE]),
   accepteAttele: z.boolean(),
   estActive: z.boolean(),
-});
-
-const zoneSchema = z.object({
-  id: z.string().optional(),
-  nom: z.string().trim().min(1, "Le nom est obligatoire.").max(80),
-  type: z.enum([TypeZoneAtelier.POSTE, TypeZoneAtelier.FOSSE]),
-  active: z.boolean(),
 });
 
 const mecanicienSchema = z.object({
@@ -79,13 +73,14 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
   const parsed = traveeSchema.safeParse({
     id: getId(data),
     nom: getString(data, "nom"),
+    type: getString(data, "type"),
     accepteAttele: getBoolean(data, "accepteAttele"),
     estActive: getBoolean(data, "estActive"),
   });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Données invalides." };
 
   try {
-    const { id, ...values } = parsed.data;
+    const { id, type, ...values } = parsed.data;
     await prisma.$transaction(async (tx) => {
       if (id && !values.estActive) {
         const [rdvActif, pointageActif] = await Promise.all([
@@ -101,6 +96,25 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
         if (rdvActif || pointageActif) throw new Error("TRAVEE_OCCUPEE");
       }
       if (id && (!values.estActive || !values.accepteAttele)) {
+        if (!values.accepteAttele) {
+          const [rdvAttele, pointageAttele] = await Promise.all([
+            tx.rendezVous.findFirst({
+              where: { traveeId: id, configurationArrivee: "ATTELE", ...activeOrFutureAppointments(new Date()) },
+              select: { id: true },
+            }),
+            tx.pointageZone.findFirst({
+              where: {
+                zone: { traveeId: id }, statut: { in: [...ACTIVE_POINTAGE_STATUSES] },
+                OR: [
+                  { rendezVous: { configurationArrivee: "ATTELE" } },
+                  { rendezVousId: null, camion: { longueurType: "ATTELE" } },
+                ],
+              },
+              select: { id: true },
+            }),
+          ]);
+          if (rdvAttele || pointageAttele) throw new Error("TRAVEE_OCCUPEE");
+        }
         const report = await tx.reportPlanning.findFirst({
           where: {
             traveeId: id, statut: "RESERVE", dateFin: { gt: new Date() },
@@ -119,73 +133,20 @@ export async function saveTravee(data: FormData): Promise<SettingsActionResult> 
       const saved = id
         ? await tx.travee.update({ where: { id }, data: values })
         : await tx.travee.create({ data: values });
-      const zone = await tx.zoneAtelier.findFirst({ where: { traveeId: saved.id, type: "TRAVEE" } });
+      const zone = await tx.zoneAtelier.findFirst({ where: { traveeId: saved.id } });
       if (zone) {
-        await tx.zoneAtelier.update({ where: { id: zone.id }, data: { nom: saved.nom, active: saved.estActive } });
+        await tx.zoneAtelier.update({ where: { id: zone.id }, data: { nom: saved.nom, type, active: saved.estActive } });
       } else {
         await tx.zoneAtelier.create({
-          data: { nom: saved.nom, type: "TRAVEE", traveeId: saved.id, active: saved.estActive },
+          data: { nom: saved.nom, type, traveeId: saved.id, active: saved.estActive },
         });
       }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     revalidateSettings();
-    return { ok: true, message: "Travée enregistrée." };
-  } catch (error) {
-    if (error instanceof Error && error.message === "TRAVEE_OCCUPEE") {
-      return { ok: false, error: "Impossible de modifier cette travée : elle est occupée ou réservée." };
-    }
-    return handlePrismaError(error);
-  }
-}
-
-export async function saveZone(data: FormData): Promise<SettingsActionResult> {
-  const authorizationError = await requireWorkshopConfiguration();
-  if (authorizationError) return authorizationError;
-
-  const parsed = zoneSchema.safeParse({
-    id: getId(data),
-    nom: getString(data, "nom"),
-    type: getString(data, "type"),
-    active: getBoolean(data, "active"),
-  });
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Données invalides." };
-
-  try {
-    const { id, ...values } = parsed.data;
-    await prisma.$transaction(async (tx) => {
-      if (id) {
-        const zone = await tx.zoneAtelier.findFirst({
-          where: { id, type: { in: [TypeZoneAtelier.POSTE, TypeZoneAtelier.FOSSE] } },
-          select: { id: true },
-        });
-        if (!zone) throw new Error("ZONE_INTROUVABLE");
-        if (!values.active) {
-          const [pointageActif, report] = await Promise.all([
-            tx.pointageZone.findFirst({
-              where: { zoneId: id, statut: { in: [...ACTIVE_POINTAGE_STATUSES] } },
-              select: { id: true },
-            }),
-            tx.reportPlanning.findFirst({
-              where: { zoneId: id, statut: "RESERVE", dateFin: { gt: new Date() } },
-              select: { id: true },
-            }),
-          ]);
-          if (pointageActif || report) throw new Error("ZONE_OCCUPEE");
-        }
-        await tx.zoneAtelier.update({ where: { id }, data: { nom: values.nom, active: values.active } });
-      } else {
-        await tx.zoneAtelier.create({ data: values });
-      }
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    revalidateSettings();
-    revalidatePath("/sav/pointage");
     return { ok: true, message: "Emplacement enregistré." };
   } catch (error) {
-    if (error instanceof Error && error.message === "ZONE_OCCUPEE") {
-      return { ok: false, error: "Impossible de désactiver cet emplacement : il est occupé ou réservé." };
-    }
-    if (error instanceof Error && error.message === "ZONE_INTROUVABLE") {
-      return { ok: false, error: "Cet emplacement n'existe plus. Actualisez la page." };
+    if (error instanceof Error && error.message === "TRAVEE_OCCUPEE") {
+      return { ok: false, error: "Impossible de modifier cet emplacement : il est occupé ou réservé." };
     }
     return handlePrismaError(error);
   }

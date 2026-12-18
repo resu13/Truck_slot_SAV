@@ -125,7 +125,7 @@ export function StepConfirmation({ rdv }: { rdv: RdvConfirme }) {
             <div className="text-slate-600">{rdv.descriptionPanne}</div>
           </div>
           <div className="p-3 rounded-lg bg-slate-50">
-            <div className="text-xs text-slate-500">Travée &amp; Mécanicien</div>
+            <div className="text-xs text-slate-500">Emplacement &amp; Mécanicien</div>
             <div className="font-semibold text-slate-900">
               {rdv.travee?.nom ?? "À attribuer"} • {rdv.mecanicien?.nom ?? "À attribuer"}
             </div>

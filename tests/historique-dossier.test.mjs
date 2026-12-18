@@ -8,6 +8,7 @@ import { canManageSavAppointments, canReceiveSavAppointments } from "../src/modu
 const rdv = {
   id: "rdv-1",
   numeroTicket: "SAV-123",
+  numeroOR: null,
   statut: "ARRIVE",
   dateDebut: "2030-01-01T08:00:00Z",
   dateFin: "2030-01-01T10:00:00Z",
@@ -30,9 +31,9 @@ const rdv = {
   },
 };
 
-function renderDossier(role) {
+function renderDossier(role, numeroOR = null) {
   return renderToStaticMarkup(React.createElement(FicheIntervention, {
-    rdv,
+    rdv: { ...rdv, numeroOR },
     open: true,
     travees: [],
     mecaniciens: [],
@@ -56,6 +57,11 @@ test("la fiche de l'historique affiche le dossier et son état en lecture seule 
 
 test("la fiche conserve les actions autorisées au chef d'atelier", () => {
   const html = renderDossier("CHEF_ATELIER");
-  assert.match(html, /Démarrer l&#x27;intervention/);
+  assert.match(html, /OR manquant/);
+  assert.match(html, /<button[^>]*\sdisabled=""[^>]*>🔧 Démarrer l&#x27;intervention/);
+  const avecOR = renderDossier("CHEF_ATELIER", "OR-123");
+  assert.match(avecOR, /OR validé/);
+  assert.doesNotMatch(avecOR, /<button[^>]*\sdisabled=""[^>]*>🔧 Démarrer l&#x27;intervention/);
+  assert.match(avecOR, /🔧 Démarrer l&#x27;intervention/);
   assert.match(html, /Annuler le rendez-vous/);
 });

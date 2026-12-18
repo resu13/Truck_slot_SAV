@@ -110,7 +110,7 @@ export function StepCreneau({
           3. Choix du créneau disponible
         </CardTitle>
         <CardDescription>
-          Créneaux calculés en temps réel selon la disponibilité d&apos;une travée compatible et d&apos;un mécanicien.
+          Créneaux calculés en temps réel selon la disponibilité d&apos;un emplacement compatible et d&apos;un mécanicien.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -229,7 +229,7 @@ export function StepCreneau({
                   <div className="mt-2 space-y-1 text-xs text-slate-600">
                     <div className="flex items-center gap-1.5">
                       <Wrench className="h-3.5 w-3.5 text-slate-400" />
-                      {c.traveeNom}
+                      {c.traveeType === "FOSSE" ? "Fosse" : "Au sol"} · {c.traveeNom}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <User className="h-3.5 w-3.5 text-slate-400" />

@@ -1,6 +1,7 @@
 export interface AtelierTravee {
   id: string;
   nom: string;
+  type?: "POSTE" | "FOSSE";
   accepteAttele: boolean;
   estActive: boolean;
 }
@@ -27,7 +28,7 @@ export interface AtelierMecanicien {
 export interface AtelierRdv {
   id: string;
   numeroTicket: string;
-  numeroBonCommande: string | null;
+  numeroOR: string | null;
   typeIntervention: string;
   descriptionPanne: string;
   photoUrl?: string | null;

@@ -176,7 +176,7 @@ async function HistoriqueContent({
                 <th className="px-4 py-3">Véhicule</th>
                 <th className="px-4 py-3">Client / Société</th>
                 <th className="px-4 py-3">Intervention</th>
-                <th className="px-4 py-3">Travée · Mécanicien</th>
+                <th className="px-4 py-3">Emplacement · Mécanicien</th>
                 <th className="px-4 py-3">Statut</th>
                 <th className="px-4 py-3">Note client</th>
               </tr>

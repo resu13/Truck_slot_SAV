@@ -2,7 +2,7 @@ import { Suspense, type ReactNode } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
-import { SavNavbar } from "@/modules/sav/components/SavNavbar";
+import { RoleSmartShell } from "@/modules/sav/components/role-smart-shell";
 
 export default function SavLayout({ children }: { children: ReactNode }) {
   return (
@@ -18,9 +18,6 @@ async function SavLayoutContent({ children }: { children: ReactNode }) {
   if (!user) redirect("/atelier/login");
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <SavNavbar userName={user.nom} userRole={user.role} />
-      {children}
-    </div>
+    <RoleSmartShell userName={user.nom} userRole={user.role}>{children}</RoleSmartShell>
   );
 }

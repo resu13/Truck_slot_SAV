@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { TYPES_INTERVENTION_LABELS } from "@/lib/constants";
 import { StatutBadge } from "./StatutBadge";
+import { NumeroORChamp } from "./NumeroORChamp";
+import { numeroORValide } from "../validators/or";
 import type { AtelierMecanicien, AtelierRdv, AtelierTravee } from "../types";
 
 function isOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
@@ -49,14 +51,12 @@ export function FicheIntervention({
   const [vinCopie, setVinCopie] = useState(false);
   const [clotureConfirmee, setClotureConfirmee] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
-  const [numeroBonCommande, setNumeroBonCommande] = useState("");
 
   useEffect(() => {
     setErreur(null);
     setVinCopie(false);
     setClotureConfirmee(false);
-    setNumeroBonCommande(rdv?.numeroBonCommande ?? "");
-  }, [rdv?.id, rdv?.numeroBonCommande]);
+  }, [rdv?.id]);
 
   useEffect(() => {
     const dossier = rdv;
@@ -169,10 +169,10 @@ export function FicheIntervention({
         body: JSON.stringify({ rdvId: rdv.id, traveeId }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Affectation de la travée impossible.");
+      if (!res.ok) throw new Error(data.error ?? "Affectation de l'emplacement impossible.");
       onAffectationUpdated();
     } catch (error) {
-      setErreur(error instanceof Error ? error.message : "Erreur lors de l'affectation de la travée.");
+      setErreur(error instanceof Error ? error.message : "Erreur lors de l'affectation de l'emplacement.");
     } finally {
       setLoading(false);
     }
@@ -186,27 +186,6 @@ export function FicheIntervention({
       window.setTimeout(() => setVinCopie(false), 1800);
     } catch {
       setErreur("Copie du VIN impossible dans ce navigateur.");
-    }
-  }
-
-  async function enregistrerNumeroOR() {
-    if (!rdv) return;
-    setLoading(true);
-    setErreur(null);
-    try {
-      const res = await fetch("/api/sav/rdv/numero-or", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rdvId: rdv.id, numeroBonCommande }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Impossible d'enregistrer le numéro OR.");
-      setNumeroBonCommande(data.rdv.numeroBonCommande ?? "");
-      onAffectationUpdated();
-    } catch (error) {
-      setErreur(error instanceof Error ? error.message : "Impossible d'enregistrer le numéro OR.");
-    } finally {
-      setLoading(false);
     }
   }
 
@@ -250,27 +229,8 @@ export function FicheIntervention({
             <div><dt className="text-xs text-slate-500">Société</dt><dd className="font-semibold">{rdv.client.raisonSociale}</dd></div>
             <div><dt className="text-xs text-slate-500">ICE</dt><dd className="font-semibold">{rdv.client.ice || "Non renseigné"}</dd></div>
             <div className="sm:col-span-2">
-              <dt className="text-xs text-slate-500">N° OR / bon de commande</dt>
-              <dd className="mt-1 flex flex-wrap items-center gap-2">
-                {canManage ? (
-                  <>
-                    <Input
-                      aria-label="Numéro OR / bon de commande"
-                      value={numeroBonCommande}
-                      maxLength={100}
-                      placeholder="Saisir le numéro OR"
-                      disabled={loading}
-                      onChange={(event) => setNumeroBonCommande(event.target.value)}
-                      className="max-w-xs"
-                    />
-                    <Button type="button" size="sm" variant="outline" disabled={loading || numeroBonCommande.trim() === (rdv.numeroBonCommande ?? "")} onClick={() => void enregistrerNumeroOR()}>
-                      Enregistrer
-                    </Button>
-                  </>
-                ) : (
-                  <span className="font-semibold">{rdv.numeroBonCommande || "Non renseigné"}</span>
-                )}
-              </dd>
+              <dt className="sr-only">Numéro OR</dt>
+              <dd><NumeroORChamp rdvId={rdv.id} numeroOR={rdv.numeroOR} canEdit={canManage} onSaved={onAffectationUpdated} /></dd>
             </div>
             <div><dt className="text-xs text-slate-500">Prise en charge</dt><dd className="font-semibold">{rdv.client.typeContrat.replaceAll("_", " ")}</dd></div>
           </dl>
@@ -317,28 +277,28 @@ export function FicheIntervention({
             {canManage && rdv.statut === "ARRIVE" ? (
               <>
                 <label htmlFor="travee" className="mb-2 block font-semibold text-[#1e3a5f]">
-                  Travée affectée
+                  Emplacement affecté
                 </label>
                 <Select id="travee" value={rdv.traveeId ?? ""} disabled={loading}
                   onChange={(event) => affecterTravee(event.target.value)}>
-                  <option value="" disabled>Choisir une travée</option>
+                  <option value="" disabled>Choisir un emplacement</option>
                   {rdv.travee && !travees.some((travee) => travee.id === rdv.traveeId) && (
                     <option value={rdv.travee.id}>{rdv.travee.nom} · affectation actuelle</option>
                   )}
                   {travees.filter((travee) =>
                     travee.id === rdv.traveeId || rdv.configurationArrivee !== "ATTELE" || travee.accepteAttele
                   ).map((travee) => (
-                    <option key={travee.id} value={travee.id}>{travee.nom}</option>
+                    <option key={travee.id} value={travee.id}>{travee.type === "FOSSE" ? "Fosse" : "Au sol"} · {travee.nom}</option>
                   ))}
                 </Select>
                 <p className="mt-1 text-xs text-slate-500">
-                  Choisissez une autre travée si celle prévue est occupée. Sa disponibilité est vérifiée à l&apos;enregistrement.
+                  Choisissez un autre emplacement si celui prévu est occupé. Sa disponibilité est vérifiée à l&apos;enregistrement.
                 </p>
               </>
             ) : (
               <>
-                <p className="text-xs text-slate-500">Travée affectée</p>
-                <p className="font-semibold text-[#1e3a5f]">{rdv.travee?.nom || "Aucune travée affectée"}</p>
+                <p className="text-xs text-slate-500">Emplacement affecté</p>
+                <p className="font-semibold text-[#1e3a5f]">{rdv.travee?.nom || "Aucun emplacement affecté"}</p>
               </>
             )}
           </div>
@@ -395,7 +355,7 @@ export function FicheIntervention({
           </Button>
         )}
         {canManage && rdv.statut === "ARRIVE" && (
-          <Button type="button" variant="orange" disabled={loading} onClick={() => changerStatut("EN_COURS")}>
+          <Button type="button" variant="orange" disabled={loading || !numeroORValide(rdv.numeroOR)} onClick={() => changerStatut("EN_COURS")}>
             🔧 Démarrer l&apos;intervention
           </Button>
         )}

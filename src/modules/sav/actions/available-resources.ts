@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
           ...(configParam === "ATTELE" ? { accepteAttele: true } : {}),
         },
         orderBy: { nom: "asc" },
-        select: { id: true, nom: true, accepteAttele: true, estActive: true },
+        select: { id: true, nom: true, accepteAttele: true, estActive: true, zones: { select: { type: true } } },
       }),
       prisma.mecanicien.findMany({
         where: { estActif: true, estDisponible: true },
@@ -84,7 +84,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       debut: debut.toISOString(),
       fin: fin.toISOString(),
-      traveesLibres: traveesActives.filter((travee) => !traveesOccupees.has(travee.id)),
+      traveesLibres: traveesActives.filter((travee) => !traveesOccupees.has(travee.id))
+        .map(({ zones, ...travee }) => ({ ...travee, type: zones[0]?.type === "FOSSE" ? "FOSSE" : "POSTE" })),
       mecaniciens: mecaniciensActifs.filter((mecanicien) =>
         !mecaniciensOccupes.has(mecanicien.id) && !mecaniciensIndisponibles.has(mecanicien.id)
       ),

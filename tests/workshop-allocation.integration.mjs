@@ -82,7 +82,7 @@ function startIntervention(rdvId) {
 }
 
 async function exit(pointageId) {
-  const response = await pointage({ action: "SORTIR", pointageId, clotureFinale: true });
+  const response = await pointage({ action: "SORTIR", pointageId, clotureFinale: true, motif: "Fin intervention" });
   assert.equal(response.status, 200);
 }
 
@@ -331,6 +331,7 @@ test("désactivation et absence refusées pour une ressource encore occupée apr
     const bayForm = new FormData();
     bayForm.set("id", bay.id);
     bayForm.set("nom", bay.nom);
+    bayForm.set("type", "POSTE");
     const mechanicForm = new FormData();
     mechanicForm.set("id", tech.id);
     mechanicForm.set("nom", tech.nom);
@@ -398,7 +399,7 @@ test("un déplacement refusé conserve le pointage initial", async () => {
   const originalWarn = console.warn;
   console.warn = (...args) => warnings.push(args);
   try {
-    assert.equal((await enter(trucks[0].id, target.id, { transitionPointageId: firstId })).status, 409);
+    assert.equal((await enter(trucks[0].id, target.id, { transitionPointageId: firstId, motifSortie: "Déplacement" })).status, 409);
     assert.equal(warnings[0][1].zoneDemandeeId, target.id);
     assert.equal(warnings[0][1].conflit.id, secondId);
     assert.equal(warnings[0][1].conflitTechnicien, false);
@@ -453,7 +454,7 @@ test("l'entrée et le déplacement synchronisent la travée sans bloquer sur l'a
   assert.equal(first.status, 200);
   const firstId = (await first.json()).pointage.id;
   assert.equal((await prisma.rendezVous.findUniqueOrThrow({ where: { id: rdv.id } })).traveeId, newBay.id);
-  const moved = await pointage({ action: "ENTRER", rendezVousId: rdv.id, zoneId: thirdZone.id, estimationMin: 60, transitionPointageId: firstId });
+  const moved = await pointage({ action: "ENTRER", rendezVousId: rdv.id, zoneId: thirdZone.id, estimationMin: 60, transitionPointageId: firstId, motifSortie: "Déplacement" });
   assert.equal(moved.status, 200);
   assert.equal((await prisma.pointageZone.findUniqueOrThrow({ where: { id: firstId } })).statut, "CLOTURE");
   assert.equal((await prisma.rendezVous.findUniqueOrThrow({ where: { id: rdv.id } })).traveeId, thirdBay.id);
@@ -582,7 +583,7 @@ test("un camion peut déplacer son pointage vers une autre zone de la même trav
   const first = await enter(trucks[0].id, firstPlace.id);
   assert.equal(first.status, 200);
   const firstId = (await first.json()).pointage.id;
-  const moved = await enter(trucks[0].id, secondPlace.id, { transitionPointageId: firstId });
+  const moved = await enter(trucks[0].id, secondPlace.id, { transitionPointageId: firstId, motifSortie: "Déplacement" });
   assert.equal(moved.status, 200);
   assert.equal((await prisma.pointageZone.findUniqueOrThrow({ where: { id: firstId } })).statut, "CLOTURE");
   assert.equal(await prisma.pointageZone.count({ where: { zone: { traveeId: travee.id }, statut: { in: ["EN_COURS", "A_VERIFIER"] } } }), 1);

@@ -143,16 +143,16 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Dossier introuvable." }, { status: 404 });
     }
     if (error instanceof Error && error.message === "TRAVEE_STATUT_INVALIDE") {
-      return NextResponse.json({ error: "La travée ne peut être modifiée ici que pour un dossier arrivé." }, { status: 409 });
+      return NextResponse.json({ error: "L'emplacement ne peut être modifié ici que pour un dossier arrivé." }, { status: 409 });
     }
     if (error instanceof Error && error.message === "TRAVEE_POINTAGE_ACTIF") {
       return NextResponse.json({ error: "Un pointage est actif pour ce camion. Utilisez le pointage pour changer de zone." }, { status: 409 });
     }
     if (error instanceof Error && error.message === "TRAVEE_INCOMPATIBLE") {
-      return NextResponse.json({ error: "Cette travée est inactive ou incompatible avec le véhicule." }, { status: 409 });
+      return NextResponse.json({ error: "Cet emplacement est inactif ou incompatible avec le véhicule." }, { status: 409 });
     }
     if (error instanceof Error && error.message === "TRAVEE_OCCUPEE") {
-      return NextResponse.json({ error: "Cette travée est occupée ou réservée. Choisissez un autre emplacement." }, { status: 409 });
+      return NextResponse.json({ error: "Cet emplacement est occupé ou réservé. Choisissez un autre emplacement." }, { status: 409 });
     }
     if (error instanceof Error && [
       "AFFECTATION_FERMEE",

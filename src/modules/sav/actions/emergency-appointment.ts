@@ -14,6 +14,7 @@ import { getAtelierApiUser } from "@/lib/auth/atelier-api-guard";
 import { canCreateSavEmergency } from "@/modules/sav/services/permissions";
 import { assertTraveeHasNoActivePointage, occupyingAppointments } from "@/lib/workshop-occupancy";
 import { assertReportResourcesAvailable } from "@/lib/planning-reports";
+import { numeroORSchema } from "@/modules/sav/validators/or";
 
 const UrgenceSchema = z.object({
   immatriculation: z.string().trim().min(4).max(20),
@@ -27,12 +28,19 @@ const UrgenceSchema = z.object({
   gestionnaireTel: z.string().trim().min(6).max(40),
   chauffeurNom: z.string().trim().max(120).optional(),
   chauffeurTel: z.string().trim().max(40).optional(),
-  numeroBonCommande: z.string().trim().max(100).optional(),
+  numeroOR: numeroORSchema.optional(),
+  numeroBonCommande: numeroORSchema.optional(),
   kilometrage: z.number().int().min(0).default(0),
   configurationArrivee: z.nativeEnum(ConfigurationArrivee).default("SOLO"),
   descriptionPanne: z.string().trim().min(3).max(4000),
   traveeId: z.string().min(1),
   mecanicienId: z.string().min(1).nullable().optional().default(null),
+}).refine((value) => Boolean(value.numeroOR ?? value.numeroBonCommande), {
+  message: "Le numéro OR est obligatoire.",
+  path: ["numeroOR"],
+}).refine((value) => !value.numeroOR || !value.numeroBonCommande || value.numeroOR === value.numeroBonCommande, {
+  message: "Les numéros OR ne correspondent pas.",
+  path: ["numeroOR"],
 });
 
 export async function POST(request: NextRequest) {
@@ -52,6 +60,10 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
+    const numeroOR = data.numeroOR ?? data.numeroBonCommande;
+    if (!numeroOR) {
+      return NextResponse.json({ error: "Le numéro OR est obligatoire." }, { status: 400 });
+    }
     const immatriculation = data.immatriculation.toUpperCase();
     const rdv = await prisma.$transaction(async (tx) => {
       const dateDebut = new Date();
@@ -155,7 +167,9 @@ export async function POST(request: NextRequest) {
       return tx.rendezVous.create({
         data: {
           numeroTicket,
-          numeroBonCommande: data.numeroBonCommande || null,
+          numeroOR,
+          orRenseigneAt: new Date(),
+          orRenseigneParId: auth.user!.id,
           clientId,
           camionId: camion.id,
           traveeId: travee.id,
@@ -175,14 +189,14 @@ export async function POST(request: NextRequest) {
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
-    return NextResponse.json({ success: true, rdv }, { status: 201 });
+    return NextResponse.json({ success: true, rdv: { ...rdv, numeroBonCommande: rdv.numeroOR } }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "EMPLACEMENT_OCCUPE") {
-      return NextResponse.json({ error: "Cet emplacement est déjà occupé. Choisissez une travée libre." }, { status: 409 });
+      return NextResponse.json({ error: "Cet emplacement est déjà occupé. Choisissez un emplacement libre." }, { status: 409 });
     }
     if (error instanceof Error && ["TRAVEE_INDISPONIBLE", "TECHNICIEN_INDISPONIBLE"].includes(error.message)) {
       return NextResponse.json(
-        { error: "La travée ou le technicien vient d'être affecté. Actualisez les disponibilités." },
+        { error: "L'emplacement ou le technicien vient d'être affecté. Actualisez les disponibilités." },
         { status: 409 }
       );
     }

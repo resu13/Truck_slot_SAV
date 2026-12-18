@@ -11,13 +11,11 @@ import {
   deleteIndisponibilite,
   saveMecanicien,
   saveTravee,
-  saveZone,
   saveSeuilVerification,
   type SettingsActionResult,
 } from "./actions";
 
-type TraveeItem = { id: string; nom: string; accepteAttele: boolean; estActive: boolean };
-type ZoneItem = { id: string; nom: string; type: "POSTE" | "FOSSE"; active: boolean };
+type TraveeItem = { id: string; nom: string; type: "POSTE" | "FOSSE"; accepteAttele: boolean; estActive: boolean };
 type AbsenceItem = { id: string; dateDebut: string; dateFin: string; motif: string };
 type MecanicienItem = {
   id: string;
@@ -61,7 +59,6 @@ function formatDate(value: string): string {
 
 export function SettingsPanel({
   travees,
-  zones,
   mecaniciens,
   atelierNom,
   atelierAdresse,
@@ -72,7 +69,6 @@ export function SettingsPanel({
 }: {
   seuilVerificationHeures: number;
   travees: TraveeItem[];
-  zones: ZoneItem[];
   mecaniciens: MecanicienItem[];
   atelierNom: string;
   atelierAdresse: string;
@@ -143,16 +139,20 @@ export function SettingsPanel({
         <div className="mb-5 flex items-start gap-3">
           <div className="rounded-xl bg-blue-50 p-2.5 text-[#1e3a5f]"><Wrench className="h-5 w-5" /></div>
           <div>
-            <h2 className="text-xl font-bold text-slate-900">Emplacements de l&apos;atelier · travées, postes et fosses</h2>
-            <p className="mt-1 text-sm text-slate-500">Les travées actives et compatibles sont proposées par le moteur de réservation ; les postes et fosses sont proposés au pointage.</p>
+            <h2 className="text-xl font-bold text-slate-900">Emplacements de l&apos;atelier · fosses et sol</h2>
+            <p className="mt-1 text-sm text-slate-500">Les emplacements actifs et compatibles sont proposés à la réservation et au pointage.</p>
           </div>
         </div>
-        <h3 className="mb-3 font-semibold text-slate-800">Travées</h3>
+        <h3 className="mb-3 font-semibold text-slate-800">Emplacements réservables</h3>
 
         <form onSubmit={submit("new-travee", saveTravee)} className="mb-5 grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-[minmax(180px,1fr)_auto_auto_auto] md:items-end">
           <label className="space-y-1 text-sm font-medium text-slate-700">
-            Nouvelle travée
-            <Input name="nom" required minLength={2} maxLength={100} placeholder="Ex. Travée 1 - Fosse poids lourds" />
+            Nom de l&apos;emplacement
+            <Input name="nom" required minLength={2} maxLength={100} placeholder="Ex. Fosse 1" />
+          </label>
+          <label className="space-y-1 text-sm font-medium text-slate-700">
+            Type
+            <Select name="type" defaultValue="POSTE"><option value="POSTE">Au sol</option><option value="FOSSE">Fosse</option></Select>
           </label>
           <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
             <input name="accepteAttele" type="checkbox" className="h-4 w-4 accent-[#1e3a5f]" />
@@ -173,8 +173,12 @@ export function SettingsPanel({
               <form key={travee.id} onSubmit={submit(key, saveTravee)} className="grid gap-3 rounded-xl border border-slate-200 p-4 md:grid-cols-[minmax(180px,1fr)_auto_auto_auto] md:items-end">
                 <input type="hidden" name="id" value={travee.id} />
                 <label className="space-y-1 text-sm font-medium text-slate-700">
-                  Nom de la travée
+                  Nom de l&apos;emplacement
                   <Input name="nom" required minLength={2} maxLength={100} defaultValue={travee.nom} />
+                </label>
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Type
+                  <Select name="type" defaultValue={travee.type}><option value="POSTE">Au sol</option><option value="FOSSE">Fosse</option></Select>
                 </label>
                 <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
                   <input name="accepteAttele" type="checkbox" defaultChecked={travee.accepteAttele} className="h-4 w-4 accent-[#1e3a5f]" />
@@ -189,51 +193,7 @@ export function SettingsPanel({
               </form>
             );
           })}
-          {travees.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-5 text-center text-sm text-slate-500">Aucune travée configurée.</p>}
-        </div>
-
-        <h3 className="mb-3 mt-8 font-semibold text-slate-800">Postes et fosses</h3>
-        <form onSubmit={submit("new-zone", saveZone)} className="mb-5 grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-[auto_minmax(180px,1fr)_auto_auto] md:items-end">
-          <label className="space-y-1 text-sm font-medium text-slate-700">
-            Type
-            <Select name="type" defaultValue="POSTE">
-              <option value="POSTE">Poste</option>
-              <option value="FOSSE">Fosse</option>
-            </Select>
-          </label>
-          <label className="space-y-1 text-sm font-medium text-slate-700">
-            Nouvel emplacement
-            <Input name="nom" required maxLength={80} placeholder="Ex. Poste diagnostic 1" />
-          </label>
-          <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
-            <input name="active" type="checkbox" defaultChecked className="h-4 w-4 accent-[#1e3a5f]" />
-            Actif
-          </label>
-          <Button type="submit" disabled={busy}><Plus className="h-4 w-4" />Ajouter</Button>
-          <div className="md:col-span-4"><FeedbackMessage feedback={feedback["new-zone"]} /></div>
-        </form>
-        <div className="space-y-3">
-          {zones.map((zone) => {
-            const key = `zone-${zone.id}`;
-            return (
-              <form key={zone.id} onSubmit={submit(key, saveZone)} className="grid gap-3 rounded-xl border border-slate-200 p-4 md:grid-cols-[auto_minmax(180px,1fr)_auto_auto] md:items-end">
-                <input type="hidden" name="id" value={zone.id} />
-                <input type="hidden" name="type" value={zone.type} />
-                <p className="pb-2 text-sm font-semibold text-slate-700">{zone.type === "FOSSE" ? "Fosse" : "Poste"}</p>
-                <label className="space-y-1 text-sm font-medium text-slate-700">
-                  Nom
-                  <Input name="nom" required maxLength={80} defaultValue={zone.nom} />
-                </label>
-                <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
-                  <input name="active" type="checkbox" defaultChecked={zone.active} className="h-4 w-4 accent-[#1e3a5f]" />
-                  Actif
-                </label>
-                <Button type="submit" variant="outline" disabled={busy}>Enregistrer</Button>
-                <div className="md:col-span-4"><FeedbackMessage feedback={feedback[key]} /></div>
-              </form>
-            );
-          })}
-          {zones.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-5 text-center text-sm text-slate-500">Aucun poste ni fosse configuré.</p>}
+          {travees.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-5 text-center text-sm text-slate-500">Aucun emplacement configuré.</p>}
         </div>
       </section>
 

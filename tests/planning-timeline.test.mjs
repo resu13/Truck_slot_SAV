@@ -74,6 +74,7 @@ test("les suites affichent le technicien réservé ou le technicien initial non 
   const html = renderToStaticMarkup(React.createElement(PlanningTimeline, {
     selectedDate: "2030-01-07",
     travees: [{ id: "bay", nom: "Travée", accepteAttele: false }],
+    zones: [],
     rdvs: [],
     pointagesActifs: [],
     maintenant: 0,
@@ -100,7 +101,7 @@ test("alerte uniquement après dépassement strict, avec estimation et durée é
   const html = render(start + 61 * 60_000);
   assert.match(html, /Dépassement d&#x27;estimation/);
   assert.match(html, /estimé 60 min, écoulé 61 min/);
-  assert.match(html, /RDV-1.*TEST.*TRAVEE A/);
+  assert.match(html, /RDV-1.*TEST.*Au sol A/);
   assert.equal(render(start + 61 * 60_000, []), "");
 });
 
@@ -109,6 +110,7 @@ test("l'occupation prolongée d'une travée est visible jusqu'à la fermeture sa
   const html = renderToStaticMarkup(React.createElement(PlanningTimeline, {
     selectedDate: "2030-01-07",
     travees: [{ id: "bay", nom: "Travée", accepteAttele: false }],
+    zones: [],
     rdvs: [], reports: [], onSelectRdv: () => {},
     maintenant: start.getTime() + 61 * 60_000,
     pointagesActifs: [{
@@ -117,5 +119,7 @@ test("l'occupation prolongée d'une travée est visible jusqu'à la fermeture sa
     }],
   }));
   assert.match(html, /Occupation prolongée : TEST/);
+  assert.match(html, /TEST/);
+  assert.match(html, /Estimation dépassée/);
   assert.match(html, /right:0/);
 });

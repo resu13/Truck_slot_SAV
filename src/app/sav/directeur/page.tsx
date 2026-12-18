@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getCurrentAtelierUser } from "@/lib/auth/atelier-session";
-import { canAccessSavSection, canRegulateSavPointages } from "@/modules/sav/services/permissions";
+import { canAccessSavSection } from "@/modules/sav/services/permissions";
+import { roleActions } from "@/modules/sav/config/role-panels";
 import { SavAccessNotice } from "@/modules/sav/components/SavAccessNotice";
 import { SavPageShell } from "@/modules/sav/components/SavPageShell";
 import PilotageClient from "@/modules/sav/components/PilotageClient";
@@ -19,7 +20,7 @@ async function DirectorContent() {
   return (
     <SavPageShell title="Cockpit Directeur" subtitle="Suivi temps réel des zones, alertes de dépassement et régularisations auditées.">
       {canAccessSavSection(user.role, "directeur")
-        ? <PilotageClient userRole={user.role} canRegulate={canRegulateSavPointages(user.role)} />
+        ? <PilotageClient userRole={user.role} canRegulate={roleActions(user.role).regulate} />
         : <SavAccessNotice allowedRoles="Chef d’atelier, Directeur SAV, Directeur général (lecture seule)" />}
     </SavPageShell>
   );

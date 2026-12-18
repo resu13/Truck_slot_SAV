@@ -1,9 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Download, Printer, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import type { AtelierRole } from "@/lib/auth/atelier-role";
+import { roleActions } from "../config/role-panels";
+import { DeriveHistorique, type DeriveHistoriqueData } from "./DeriveHistorique";
 
 type Data = {
   start: string; end: string;
@@ -13,12 +17,15 @@ type Data = {
   classement: Array<{ label: string; passages: number; ecart: number }>;
   classementInterventions: Array<{ label: string; passages: number; ecart: number }>;
   zonesActives: number; pointagesAVerifier: number;
+  occupationParType: Array<{ type: "SOL" | "FOSSE"; zones: number; occupationPct: number | null }>;
+  deriveHistorique: DeriveHistoriqueData;
+  reports: { aPlanifier: number; reserves: number };
 };
 type Period = "semaine" | "mois" | "trimestre";
 
 const hours = (minutes: number) => `${(minutes / 60).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} h`;
 
-export default function DgDashboard() {
+export default function DgDashboard({ userRole }: { userRole: AtelierRole }) {
   const [period, setPeriod] = useState<Period>("semaine");
   const [type, setType] = useState("");
   const [data, setData] = useState<Data | null>(null);
@@ -47,26 +54,34 @@ export default function DgDashboard() {
   const exportUrl = `/api/sav/pointage/export?period=${period}${type ? `&type=${type}` : ""}`;
   const barsMax = Math.max(1, ...(data?.evolution.flatMap((item) => [item.prevu, item.estime, item.reel]) ?? [1]));
   const totalDistribution = data ? data.distribution.dansLesDelais + data.distribution.legerDepassement + data.distribution.fortDepassement : 0;
+  const permissions = roleActions(userRole);
 
   return <div className="space-y-5 print:bg-white">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-sm text-slate-600">Comparaison des temps et occupation</p>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Select aria-label="Période" value={period} onChange={(event) => setPeriod(event.target.value as Period)} className="w-auto"><option value="semaine">7 derniers jours</option><option value="mois">30 derniers jours</option><option value="trimestre">90 derniers jours</option></Select>
-          <Select aria-label="Type de zone" value={type} onChange={(event) => setType(event.target.value)} className="w-auto"><option value="">Toutes les zones</option><option value="TRAVEE">Travées</option><option value="FOSSE">Fosses</option><option value="POSTE">Postes</option></Select>
-          <a href={exportUrl}><Button className="bg-[#00843D] text-white hover:bg-[#006b31]"><Download className="h-4 w-4" /> Export CSV</Button></a>
-          <Button variant="outline" onClick={() => window.print()}><Printer className="h-4 w-4" /> Export PDF</Button>
+          <Select aria-label="Type de zone" value={type} onChange={(event) => setType(event.target.value)} className="w-auto"><option value="">Tous les emplacements</option><option value="FOSSE">Fosses</option><option value="SOL">Au sol</option></Select>
           <Button variant="outline" size="icon" aria-label="Actualiser" onClick={() => void load()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></Button>
         </div>
       </div>
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">{error}</div>}
-      <p className="text-xs text-slate-500">Période du {data ? new Date(data.start).toLocaleDateString("fr-FR") : "—"} au {data ? new Date(data.end).toLocaleDateString("fr-FR") : "—"} · {data?.kpis.sessions ?? 0} passages · {data?.zonesActives ?? 0} zones actives</p>
+      <p className="text-xs text-slate-500">Période du {data ? new Date(data.start).toLocaleDateString("fr-FR") : "—"} au {data ? new Date(data.end).toLocaleDateString("fr-FR") : "—"} · {data?.kpis.sessions ?? "—"} passages · {data?.zonesActives ?? "—"} zones actives</p>
 
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px] print:block">
+      <div className="min-w-0 space-y-5">
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label="Heures réel / estimé / prévu RDV" value={`${hours(data?.kpis.reelMin ?? 0)} / ${hours(data?.kpis.estimeMin ?? 0)} / ${hours(data?.kpis.prevuMin ?? 0)}`} detail="Totaux des passages inclus dans la période" />
-        <Kpi label="Respect des estimations" value={`${data?.kpis.respectEstimationPct ?? 0} %`} detail="Passages clos sans dépassement" />
-        <Kpi label="Attente moyenne avant entrée" value={`${data?.kpis.attenteMoyenneMin ?? 0} min`} detail="Arrivée atelier → premier pointage" />
-        <Kpi label="Taux d’occupation des zones" value={`${data?.kpis.occupationPct ?? 0} %`} detail={`${data?.pointagesAVerifier ?? 0} pointage(s) à vérifier`} />
+        <Kpi label="Heures réel / estimé / prévu RDV" value={data ? `${hours(data.kpis.reelMin)} / ${hours(data.kpis.estimeMin)} / ${hours(data.kpis.prevuMin)}` : "—"} detail="Totaux des passages inclus dans la période" />
+        <Kpi label="Respect des estimations" value={data ? `${data.kpis.respectEstimationPct} %` : "—"} detail="Passages clos sans dépassement" />
+        <Kpi label="Attente moyenne avant entrée" value={data ? `${data.kpis.attenteMoyenneMin} min` : "—"} detail="Arrivée atelier → premier pointage" />
+        <Kpi label="Taux d’occupation des zones" value={data ? `${data.kpis.occupationPct} %` : "—"} detail={`${data?.pointagesAVerifier ?? "—"} pointage(s) à vérifier`} />
+      </section>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="font-bold text-slate-900">Occupation par type d’emplacement</h2>
+        <p className="text-xs text-slate-500">Durées occupées rapportées au temps total des zones actives sur la période (24 h / jour).</p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-3">{data?.occupationParType.map((item) => <div key={item.type} className="rounded-lg bg-slate-50 p-3 text-sm">
+          <strong>{item.type === "FOSSE" ? "Fosses" : "Au sol"}</strong><p>{item.occupationPct === null ? "Aucun emplacement actif" : `${item.occupationPct} % · ${item.zones} emplacement(s)`}</p>
+        </div>)}</div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -79,10 +94,9 @@ export default function DgDashboard() {
               <Bar value={item.reel} max={barsMax} color="bg-emerald-600" />
             </div><span className="mt-2 text-center text-[10px] text-slate-500">{item.label}</span>
           </div>)}
-          {!data?.evolution.length && <p className="m-auto text-sm text-slate-500">Aucune donnée sur cette période.</p>}
+          {data && !data.evolution.length && <p className="m-auto text-sm text-slate-500">Aucune donnée sur cette période.</p>}
         </div>
       </section>
-
       <section className="grid gap-4 lg:grid-cols-2">
         <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="font-bold text-slate-900">Répartition des passages terminés</h2><p className="text-xs text-slate-500">Écart entre durée réelle et estimation atelier</p>
@@ -90,7 +104,7 @@ export default function DgDashboard() {
             <Distribution label="Dans les délais" count={data?.distribution.dansLesDelais ?? 0} total={totalDistribution} color="bg-emerald-600" />
             <Distribution label="Léger dépassement (≤ 20 %)" count={data?.distribution.legerDepassement ?? 0} total={totalDistribution} color="bg-orange-500" />
             <Distribution label="Fort dépassement (> 20 %)" count={data?.distribution.fortDepassement ?? 0} total={totalDistribution} color="bg-red-600" />
-            {totalDistribution === 0 && <p className="text-sm text-slate-500">Aucun passage clôturé dans la période.</p>}
+            {data && totalDistribution === 0 && <p className="text-sm text-slate-500">Aucun passage clôturé dans la période.</p>}
           </div>
         </article>
         <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -100,6 +114,28 @@ export default function DgDashboard() {
           </div>
         </article>
       </section>
+      </div>
+      <aside aria-label="Synthèse déterministe et exports" className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-4 text-slate-100 print:hidden">
+        <header><h2 className="text-sm font-extrabold uppercase tracking-wide">Synthèse des goulots</h2><p className="mt-1 text-xs text-cyan-300">Lecture consolidée · calcul déterministe</p></header>
+        <DeriveHistorique data={data?.deriveHistorique} />
+        <section className="rounded-lg border border-slate-700 bg-slate-800 p-3">
+          <h3 className="text-sm font-bold">Suites d’intervention</h3>
+          {data ? <p className="mt-2 text-xs text-slate-200">{data.reports.aPlanifier} à planifier · {data.reports.reserves} réservée(s) à venir ou en cours</p> : <p className="mt-2 text-xs text-slate-300">Chargement…</p>}
+          <p className="mt-1 text-xs text-slate-400">État actuel, indépendamment de la période sélectionnée.</p>
+        </section>
+        <section className="space-y-2 rounded-lg border border-slate-700 bg-slate-800 p-3 text-xs">
+          <h3 className="text-sm font-bold">Vues autorisées{permissions.readOnly ? " · lecture seule" : ""}</h3>
+          <Link className="block text-cyan-300 underline" href="/sav/rdv">Planning</Link>
+          {permissions.viewPointage && <Link className="block text-cyan-300 underline" href="/sav/pointage">Pointage</Link>}
+          {permissions.managementViews && <><Link className="block text-cyan-300 underline" href="/sav/directeur">Cockpit directeur</Link><Link className="block text-cyan-300 underline" href="/atelier/historique">Historique</Link></>}
+        </section>
+        <section className="space-y-2 rounded-lg border border-slate-700 bg-slate-800 p-3">
+          <h3 className="text-sm font-bold">Exports</h3>
+          <a href={exportUrl} className="flex items-center gap-2 rounded-md bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600"><Download className="h-4 w-4" /> Export CSV</a>
+          <Button type="button" variant="outline" className="w-full" onClick={() => window.print()}><Printer className="h-4 w-4" /> Export PDF</Button>
+        </section>
+      </aside>
+      </div>
       <p className="text-xs text-slate-500 print:hidden">Les durées réelles des sessions ouvertes sont calculées jusqu&apos;à l&apos;instant présent. Les urgences sans RDV sont exclues des heures prévues SAV MAN.</p>
   </div>;
 }

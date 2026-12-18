@@ -146,7 +146,7 @@ export const templates = {
         { label: "Configuration", value: p.configurationArrivee || "SOLO" },
         { label: "Prise en charge", value: p.priseEnCharge || "Non renseignée" },
         { label: "Intervention", value: p.typeIntervention || "Non renseignée" },
-        { label: "Travée", value: p.traveeNom || "À attribuer" },
+        { label: "Emplacement", value: p.traveeNom || "À attribuer" },
       ],
       paragraphs: ["Pour modifier ou annuler votre rendez-vous, utilisez votre espace de suivi sécurisé."],
       action: { label: "Gérer mon rendez-vous", url: p.lienSuivi },

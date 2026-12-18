@@ -114,7 +114,9 @@ test("opérations proposées : validation serveur, estimation libre du chef et l
   assert.equal((await prisma.pointageZone.findUniqueOrThrow({ where: { id: entry.id } })).statut, "EN_COURS");
   assert.equal((await request(GET, "/api/sav/pointage", "CHEF_ATELIER")).status, 200);
   assert.equal((await prisma.pointageZone.findUniqueOrThrow({ where: { id: entry.id } })).statut, "A_VERIFIER");
-  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: entry.id })).status, 200);
+  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: entry.id })).status, 400);
+  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: entry.id, motif: "Fin intervention" })).status, 200);
+  assert.equal(await prisma.auditCorrectionPointage.count({ where: { pointageId: entry.id, motif: "Fin intervention" } }), 1);
   await prisma.camion.update({ where: { id: trucks[0].id }, data: { modele: "Test", longueurType: "SOLO" } });
 });
 
@@ -150,7 +152,7 @@ test("un camion sans dossier utilise le même pointage, avec révision, audit et
     zoneId: zones[0].id, mecanicienId: mechanic.id, statut: "RESERVE", motif: "Suite intervention",
     dateDebut: tomorrow, dateFin: new Date(tomorrow.getTime() + 60 * 60_000),
   } });
-  const moved = await enter(trucks[0].id, zones[1].id, { transitionPointageId: first.id });
+  const moved = await enter(trucks[0].id, zones[1].id, { transitionPointageId: first.id, motifSortie: "Déplacement" });
   assert.equal(moved.status, 200);
   const second = (await moved.json()).pointage;
   const closed = await prisma.pointageZone.findUniqueOrThrow({ where: { id: first.id } });
@@ -164,7 +166,7 @@ test("un camion sans dossier utilise le même pointage, avec révision, audit et
   assert.equal(movedReport.zoneId, null);
   assert.equal(movedReport.mecanicienId, null);
   assert.equal(await prisma.pointageZone.count({ where: { camionId: trucks[0].id, statut: { in: ["EN_COURS", "A_VERIFIER"] } } }), 1);
-  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: second.id })).status, 200);
+  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: second.id, motif: "Fin intervention" })).status, 200);
 });
 
 test("le planning retourne le dépassement actif puis le retire après clôture", async () => {
@@ -184,7 +186,7 @@ test("le planning retourne le dépassement actif puis le retire après clôture"
   assert.equal(active.estimationCouranteMin, 1);
   assert.ok(Date.now() - new Date(active.entreeAt).getTime() > 60_000);
   assert.equal((await request(POST, "/api/sav/pointage", "DIRECTEUR_SAV", {
-    action: "SORTIR", pointageId: pointage.id, clotureFinale: true,
+    action: "SORTIR", pointageId: pointage.id, clotureFinale: true, motif: "Fin intervention",
   })).status, 200);
   const after = await request(planning, `/api/sav/rdv?date=${date}`, "DIRECTEUR_GENERAL");
   assert.equal((await after.json()).pointagesActifs.some((item) => item.id === pointage.id), false);
@@ -200,11 +202,11 @@ test("un camion avec dossier d'urgence est rattaché au dossier et suit ses stat
   assert.equal(pointage.rendezVousId, rdv.id);
   assert.equal(pointage.tempsPrevuRdvMin, 120);
   assert.equal((await prisma.rendezVous.findUniqueOrThrow({ where: { id: rdv.id } })).statut, "EN_COURS_ATELIER");
-  const moved = await enter(trucks[1].id, zones[1].id, { transitionPointageId: pointage.id });
+  const moved = await enter(trucks[1].id, zones[1].id, { transitionPointageId: pointage.id, motifSortie: "Déplacement" });
   assert.equal(moved.status, 200);
   const movedPointage = (await moved.json()).pointage;
   assert.equal(movedPointage.rendezVousId, rdv.id);
-  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: movedPointage.id })).status, 200);
+  assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: movedPointage.id, motif: "Fin intervention" })).status, 200);
   assert.equal((await prisma.rendezVous.findUniqueOrThrow({ where: { id: rdv.id } })).statut, "TERMINE_ATELIER");
   const csv = await request(exportCsv, "/api/sav/pointage/export", "DIRECTEUR_GENERAL");
   assert.equal(csv.status, 200);
@@ -229,7 +231,7 @@ test("les dossiers confirmés et arrivés suivent le parcours de pointage", asyn
     assert.equal(response.status, 200);
     assert.equal((await prisma.rendezVous.findUniqueOrThrow({ where: { id: rdv.id } })).statut, "EN_COURS_ATELIER");
     const pointage = (await response.json()).pointage;
-    assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: pointage.id })).status, 200);
+    assert.equal((await request(POST, "/api/sav/pointage", "CHEF_ATELIER", { action: "SORTIR", pointageId: pointage.id, motif: "Fin intervention" })).status, 200);
     assert.equal((await prisma.rendezVous.findUniqueOrThrow({ where: { id: rdv.id } })).statut, "TERMINE_ATELIER");
   }
 });
@@ -246,7 +248,7 @@ test("plusieurs dossiers exigent un choix explicite", async () => {
   assert.equal(pointage.rendezVousId, first.id);
   const wrongTransition = await request(POST, "/api/sav/pointage", "CHEF_ATELIER", {
     action: "ENTRER", rendezVousId: second.id, zoneId: zones[1].id, estimationMin: 60,
-    transitionPointageId: pointage.id,
+    transitionPointageId: pointage.id, motifSortie: "Déplacement",
   });
   assert.equal(wrongTransition.status, 409);
   assert.equal((await prisma.pointageZone.findUniqueOrThrow({ where: { id: pointage.id } })).statut, "EN_COURS");

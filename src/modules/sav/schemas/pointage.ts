@@ -13,6 +13,7 @@ export const pointageActionSchema = z.discriminatedUnion("action", [
     camionId: z.string().min(1).optional(),
     typeIntervention: z.nativeEnum(TypeIntervention).optional(),
     transitionPointageId: z.string().min(1).optional(),
+    motifSortie: z.string().trim().min(3).max(1000).optional(),
     gammeMan: z.enum(["TGX", "TGS", "TGM", "TGL", "TGE"]).optional(),
     codesOperations: z.array(
       z.string().trim().toUpperCase().refine(
@@ -20,6 +21,9 @@ export const pointageActionSchema = z.discriminatedUnion("action", [
         "Opération inconnue ou non autorisée."
       )
     ).max(OPERATIONS_DUREES_AUTORISEES.length).optional(),
+  }).refine((value) => !value.transitionPointageId || Boolean(value.motifSortie), {
+    message: "Un motif est requis pour clôturer le pointage précédent.",
+    path: ["motifSortie"],
   }),
   z.object({
     action: z.literal("REVISER"),
@@ -31,6 +35,7 @@ export const pointageActionSchema = z.discriminatedUnion("action", [
     action: z.literal("SORTIR"),
     pointageId: z.string().min(1),
     clotureFinale: z.boolean().default(true),
+    motif: z.string().trim().min(3).max(1000),
   }),
   z.object({
     action: z.literal("CORRIGER"),
@@ -46,7 +51,7 @@ export const pointageConfigSchema = z.object({
 });
 
 export const zoneSchema = z.object({
-  nom: z.string().trim().min(1).max(80),
-  type: z.enum(["TRAVEE", "POSTE", "FOSSE"]),
-  traveeId: z.string().min(1).optional(),
+  nom: z.string().trim().min(2).max(100),
+  type: z.enum(["POSTE", "FOSSE"]),
+  accepteAttele: z.boolean().default(false),
 });
